@@ -1,4 +1,4 @@
-const CACHE='medtech-local-public-v25';
+const CACHE='medtech-local-public-v26';
 const SHELL=['./','./index.html','./style.css','./app.js','./core.js','./catalog.json','./jszip.min.js','./manifest.json','./icon.png','./icon192.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(SHELL.map(path=>new Request(path,{cache:'reload'})));await self.skipWaiting()})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('medtech-local-public-')&&k!==CACHE).map(k=>caches.delete(k)));await self.clients.claim()})()));
