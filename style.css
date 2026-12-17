@@ -2,3 +2,7 @@
 
 /* v0.6: fichas compactas y desplegables */
 .log-card{padding:0;overflow:hidden}.log-details{margin:0;padding:0;border:0;background:transparent;border-radius:0}.log-summary{display:flex;align-items:center;gap:12px;padding:17px 16px;min-height:60px;list-style:none;cursor:pointer}.log-summary::-webkit-details-marker{display:none}.log-summary::marker{content:""}.log-dot{width:12px;height:12px;min-width:12px;border-radius:50%;background:var(--muted);flex-shrink:0}.log-dot.error{background:#ef7373}.log-dot.warning{background:#e6ad48}.log-dot.info{background:#45b99b}.log-dot.unknown{background:#a9bdd1}.log-title{font-size:1.04rem;font-weight:700;line-height:1.35;flex:1;min-width:0}.log-chevron{color:var(--muted);font-size:1.5rem;line-height:1;transition:transform .18s ease}.log-details[open]>.log-summary .log-chevron{transform:rotate(180deg)}.log-body{padding:0 16px 16px;border-top:1px solid var(--line)}.log-body>small:first-child{margin-top:12px}.log-summary:focus-visible{outline:2px solid #78b8f5;outline-offset:-3px}@media print{.log-details{display:block}.log-body{display:block!important}}
+
+/* v0.7: forzar tarjetas realmente plegadas en Safari/iOS */
+.log-card .log-details:not([open]) > .log-body{display:none!important}.log-card .log-details[open] > .log-body{display:block}.log-card .log-summary{display:flex!important}.log-card .log-dot{display:inline-block!important}.log-card .log-chevron{display:inline-block!important}
+#text{display:none!important}
