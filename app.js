@@ -20,16 +20,19 @@ function refs(d,q){if(!q.trim())return [];const re=new RegExp('(^|[^\\w])'+q.rep
 function formatManualHit(hit,x){
  const original=String(hit.text||'').replace(/\\s+/g,' ').trim();
  const head='<p class="manual-source"><strong>'+e(hit.name)+'</strong> · página PDF '+hit.page+'</p>';
- const raw='<details><summary>Ver extracto original en inglés</summary><p>'+e(original)+'</p></details>';
- if(x.code==='C10' && /Sensor\\s*Mismatch/i.test(original)){
-  return '<section class="manual-extract">'+head+'<p><strong>Descripción:</strong> Discrepancia de sensores del casco.</p><p><strong>Causa documentada:</strong> El número de mensajes consecutivos con formato incorrecto recibidos del DAM, incluidos mensajes con errores CRC, supera el umbral de error configurado (coil_bad_format_message_counter_limit).</p><p><strong>Componentes indicados:</strong> Casco y DAM. Este código no identifica por sí solo cuál falla.</p><p><strong>Instrucciones telefónicas del manual:</strong></p><ol><li>Desconectar y volver a conectar el casco, únicamente siguiendo el procedimiento autorizado y sin paciente conectado.</li><li>Apagar y volver a encender el estimulador conforme al procedimiento del fabricante.</li></ol>'+raw+'</section>';
+ const raw='<details><summary>Ver extracto original del manual</summary><p>'+e(original)+'</p></details>';
+ const rule=x.rule||{},cause=String(rule.cause||'').trim(),steps=Array.isArray(rule.steps)?rule.steps:[];
+ const documented=/Manual|BrainsWay|INS-0100/i.test(String(rule.source||'')) || (Array.isArray(rule.pages)&&rule.pages.length>0);
+ const desc='<p><strong>Descripción:</strong> '+e(rule.title||'Código '+x.code)+'</p>';
+ let explanation='<p><strong>Causa documentada:</strong> '+(documented&&cause?e(cause):'No se dispone de una causa verificada en la ficha técnica. Consultar el texto original del fabricante.')+'</p>';
+ let components='<p><strong>Componentes implicados:</strong> No identificados de forma concluyente por este registro.</p>';
+ let checks=steps.length&&documented?'<p><strong>Comprobaciones técnicas:</strong></p><ol>'+steps.map(s=>'<li>'+e(s)+'</li>').join('')+'</ol>':'<p><strong>Comprobaciones técnicas:</strong> No hay instrucciones verificadas para este código en la ficha disponible.</p>';
+ if(x.code==='C10'&&/Sensor\\s*Mismatch/i.test(original)){
+  explanation='<p><strong>Causa documentada:</strong> El número de mensajes consecutivos con formato incorrecto recibidos del DAM, incluidos mensajes con errores CRC, supera el umbral configurado (coil_bad_format_message_counter_limit).</p>';
+  components='<p><strong>Componentes indicados:</strong> Casco y DAM; no se determina cuál está averiado.</p>';
+  checks='<p><strong>Instrucciones telefónicas del manual:</strong></p><ol><li>Desconectar y volver a conectar el casco siguiendo el procedimiento autorizado y sin paciente conectado.</li><li>Apagar y volver a encender el estimulador conforme al procedimiento del fabricante.</li></ol>';
  }
- const cause=String(x.rule?.cause||'').trim();
- const steps=Array.isArray(x.rule?.steps)?x.rule.steps:[];
- if(cause && /Manual|BrainsWay|INS-0100/i.test(String(x.rule?.source||''))){
-  return '<section class="manual-extract">'+head+'<p><strong>Interpretación técnica en español:</strong> '+e(cause)+'</p>'+(steps.length?'<p><strong>Comprobaciones:</strong></p><ol>'+steps.map(s=>'<li>'+e(s)+'</li>').join('')+'</ol>':'')+'<p><small>Resumen de la ficha técnica incorporada; verifica el texto original del manual para confirmar la correspondencia.</small></p>'+raw+'</section>';
- }
- return '<section class="manual-extract">'+head+'<p>No hay traducción técnica verificada de este fragmento. Se conserva el original para evitar interpretaciones incorrectas.</p>'+raw+'</section>';
+ return '<section class="manual-extract">'+head+desc+explanation+components+checks+'<p><small>Los apartados en español proceden de fichas técnicas incorporadas cuando están disponibles; no son una traducción íntegra del PDF. Contrastar con el texto original.</small></p>'+raw+'</section>';
 }
 function render(r)'),'gi'),es);
  return '<section class="manual-extract">'+head+'<p><strong>Fragmento del manual (traducción parcial):</strong></p><p>'+e(translated)+'</p><details><summary>Ver texto original en inglés</summary><p>'+e(original)+'</p></details><small>La traducción parcial no sustituye al texto original del fabricante.</small></section>';
