@@ -6,3 +6,6 @@
 /* v0.7: forzar tarjetas realmente plegadas en Safari/iOS */
 .log-card .log-details:not([open]) > .log-body{display:none!important}.log-card .log-details[open] > .log-body{display:block}.log-card .log-summary{display:flex!important}.log-card .log-dot{display:inline-block!important}.log-card .log-chevron{display:inline-block!important}
 #text{display:none!important}
+
+/* v0.8: campo OCR solo interno, no visible ni enfocable */
+#text,textarea#text{display:none!important;visibility:hidden!important;position:absolute!important;width:0!important;height:0!important;padding:0!important;border:0!important;overflow:hidden!important}
