@@ -75,7 +75,7 @@ async function recognizePhoto(append=false){
  $('photostatus').textContent='Texto reconocido. Comprueba los códigos y pulsa Analizar registros. Puedes añadir otra captura.';
  status('OCR completado · revisión técnica necesaria');
  }catch(err){$('photostatus').textContent='Error OCR: '+err.message;status($('photostatus').textContent)}
- finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['takephoto','pickphoto','ocr','clearphoto','run','demo'])$(k).disabled=false}
+ finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo']){const el=$(k);if(el)el.disabled=false}}
 }
 function selectPhoto(input){const f=input.files[0];if(!f)return;selectedPhoto=f;input.value='';if(photoURL)URL.revokeObjectURL(photoURL);photoURL=URL.createObjectURL(f);const p=$('preview');p.src=photoURL;p.hidden=false;p.style.display='block';recognizePhoto(true)}
 
