@@ -1,4 +1,4 @@
-# MedTech Logs Local v2.8
+# MedTech Logs Local v2.9
 
 Aplicación web de análisis documental. La distribución pública no incluye fichas de fabricante. La demostración es ficticia y se ejecuta por separado.
 
@@ -21,4 +21,8 @@ Los archivos locales y los informes se almacenan en IndexedDB de este navegador,
 
 El núcleo utiliza reglas y búsqueda literal. OCR y PDF descargan dependencias externas y pueden requerir Internet. Se admiten LOG, TXT, CSV, ZIP y GZ según soporte del navegador. La lectura automática puede contener errores. Las coincidencias no confirman causas ni aptitud clínica.
 
-Para actualizar una instalación anterior, abre la aplicación con conexión y vuelve a cargarla hasta ver v2.8. No borres los datos locales. Los cambios de esta versión no eliminan versiones antiguas del historial Git.
+Para actualizar una instalación anterior, abre la aplicación con conexión y vuelve a cargarla hasta ver v2.9. No borres los datos locales. Los cambios de esta versión no eliminan versiones antiguas del historial Git.
+
+## Revisión de registros
+
+El cuadro de análisis permite corregir el OCR o pegar texto. Se analiza junto con los archivos. Las etiquetas de código y las columnas TYPE, TIPO o CODE de tablas sencillas ayudan a localizar identificadores. Los candidatos alfanuméricos pueden ser referencias ajenas a una avería. Verifica los originales. Se incluyen hasta tres extractos por código, 40 avisos sin código y, si no hay candidatos, hasta ocho líneas iniciales. Los informes pueden incluir texto sensible. Usa solo registros autorizados y anonimizados.

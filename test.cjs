@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const JSZip=require('./jszip.min.js');
+require('./core.js');
+const run=text=>Core.analyze([{name:'test',text}],{id:'local',rules:{}});
+assert.equal(run('Type: a 12').results[0].code,'A12');
+assert.equal(run('Event Code: ZX-101').results[0].code,'ZX-101');
+assert.equal(run('Date;Type;Message\n"1";"42";"foo"').results[0].code,'42');
+assert.equal(run('12:45 | X 02 | message').results[0].code,'X02');
+assert.equal(run('ERROR fan failure\nZ45\nwarning timeout').unknown,2);
+assert.equal(run('COM3 no errors').unknown,0);
+assert.equal(run('Texto normal').preview.length,1);
+assert.equal(run('').lines,0);
+const src=fs.readFileSync(__dirname+'/app.js','utf8');
+const els={},get=k=>els[k]??={value:'',files:[],replaceChildren(){this.innerHTML=''}};
+const ctx=vm.createContext({document:{getElementById:get,querySelectorAll:()=>[]},Core,JSZip,TextDecoder,Blob,DecompressionStream,console});
+vm.runInContext(src.slice(0,src.indexOf("$('demo').onclick"))+"state={devices:[{id:'local',maker:'Test',model:'Local',docs:[],samples:[],cases:[],rules:{}}],glossary:{}};",ctx);
+(async()=>{
+ get('device').value='local';
+ const zip=new JSZip();zip.file('log/test.log','TYPE: T90\nERROR fallo sin codigo');zip.file('log/test.csv','time,type,message\n12:00,42,test');
+ const buf=await zip.generateAsync({type:'arraybuffer'});
+ get('logs').files=[{name:'test.zip',arrayBuffer:async()=>buf}];
+ await get('run').onclick();
+ for(const x of ['T90','42','Avisos sin código','fallo sin codigo'])assert.ok(get('result').innerHTML.includes(x),x+get('status').textContent);
+ get('logs').files=[];get('logText').value='mensaje sin identificador <img>';
+ await get('run').onclick();assert.match(get('result').innerHTML,/mensaje sin identificador &lt;img&gt;/);
+ console.log('OK: texto, tablas, códigos desconocidos, avisos mixtos, ZIP y vista previa');
+})();
