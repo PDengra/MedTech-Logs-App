@@ -1,3 +1,9 @@
+# MedTech Logs App · v4.6 beta
+
+La captura fotográfica ahora localiza la tabla y lee cada celda de código por separado. Los identificadores de casco y los números de serie de la descripción no se convierten en códigos. Conserva el texto OCR completo como alternativa; cuando una fila no se puede leer con suficiente evidencia, muestra el recorte y las opciones para que el técnico confirme el código antes de analizarlo. No se envían fotografías ni manuales a un servicio de OCR: Tesseract.js se ejecuta en el navegador (la descarga inicial de dependencias requiere Internet). No es un diagnóstico clínico ni certifica una reparación.
+
+Pruebas: `node --check app.js && node --check ocr-layout.js && node test.cjs && node --test tests/core-ocr.test.cjs`. Los casos de regresión son sintéticos y no contienen fotografías, manuales ni identificadores reales.
+
 # MedTech Logs Local v3.6
 
 Aplicación web de análisis documental. La distribución pública no incluye fichas de fabricante. La demostración es ficticia y se ejecuta por separado.

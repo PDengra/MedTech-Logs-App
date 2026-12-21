@@ -57,16 +57,16 @@ function analyze(sources,device){
    const column=header?cells(clean,header.sep)[header.index]:'';
    if(column)add(column,true);
    const eventRow=clean.match(/^\s*(?:(?:\d{1,2}[-/. ](?:[A-Za-z]{3,9}|\d{1,2})[-/. ]\d{2,4})[, ]*|\d{4}-\d{2}-\d{2}[T ]*)?(?:\d{1,2}:\d{2}(?::\d{2})?\s*)?([A-Z]{1,4}\s?\d{1,5})\s+(?=[A-Za-z])/i);
-   if(!header&&eventRow)add(eventRow[1],true);
-   if(!header&&!eventRow)for(const m of clean.matchAll(/\b(event\s*code|error\s*code|fault\s*code|alarm\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[#\w.:/+\-]{1,40})(?![#\w.:/+\-])/gi)){if(/^(?:type|tipo)$/i.test(m[1])&&/\b(?:helmet|casco|coil|bobina|sensor|device|module|módulo)\b/i.test(clean.slice(0,m.index)))continue;add(m[2],true);}
-   if(!codes.size&&!header&&!/\b(?:helmet|casco|coil|bobina|sensor|device|module|módulo)\b.*\b(?:type|tipo)\s*[:=]/i.test(clean)){
+   if(!header&&eventRow&&(!/\s/.test(eventRow[1])||Object.hasOwn(rules,eventRow[1].toUpperCase().replace(/\s/g,''))))add(eventRow[1],true);
+   if(!header&&!eventRow)for(const m of clean.matchAll(/\b(event\s*code|error\s*code|fault\s*code|alarm\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[#\w.:/+\-]{1,40})(?![#\w.:/+\-])/gi)){if(/^(?:type|tipo)$/i.test(m[1])&&(/\b(?:helmet|casco|coil|bobina|sensor|device|module|módulo)\b/i.test(clean.slice(0,m.index))||/^\s*(?:type|tipo)\s*[:=].*\b(?:ID|serial|serie)\s*[:=]/i.test(clean)&&!clean.includes('|')))continue;add(m[2],true);}
+   if(!codes.size&&!header&&!/\b(?:helmet|casco|coil|bobina|sensor|device|module|módulo)\b.*\b(?:type|tipo)\s*[:=]|^\s*(?:type|tipo)\s*[:=].*\b(?:ID|serial|serie)\s*[:=]/i.test(clean)){
     for(const m of clean.matchAll(/(?:^|[\s|,;:])([A-Z]\s+\d{2,4})(?![\w.-])/gi)){
      if(Object.hasOwn(rules,m[1].toUpperCase().replace(/\s/g,'')))add(m[1]);
     }
     if(/(?:^|\s)##(?=\s|$)/.test(clean)&&Object.hasOwn(rules,'##'))add('##');
     if(pat)for(const c of clean.match(pat)||[])add(c);
     for(const m of clean.matchAll(/(?:^|[\s|,;:[("'=])([A-Z]{1,3}[-_]?\d{1,5})(?![\w.-])/gi))add(m[1]);
-    for(const m of clean.matchAll(/(?:^|[|;\t,])\s*([A-Z]\s+\d{2,3})(?=\s|[|;,]|$)/gi))add(m[1]);
+    for(const m of clean.matchAll(/(?:^|[|;\t,])\s*([A-Z]\s+\d{2,3})(?=\s|[|;,]|$)/gi))add(m[1],true);
    }
    if(!codes.size){
     unmatched++;

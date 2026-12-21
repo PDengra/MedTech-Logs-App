@@ -20,3 +20,29 @@ test('empty input',()=>assert.equal(analyze('').lines,0));
 test('helmet metadata is not an event code',()=>assert.deepEqual(analyze('C10 Sensor Mismatch\nC10 Sensor Mismatch\nC09 Helmet Connected: type: H1, ID: HEL280224027').results.map(x=>[x.code,x.count]),[['C10',2],['C09',1]]));
 test('description type cannot override table code',()=>assert.deepEqual(analyze('TYPE;DESCRIPTION\nC09;Helmet Connected: type: H1').results.map(x=>x.code),['C09']));
 test('standalone helmet metadata is not a code',()=>assert.equal(analyze('Helmet Connected: type: H1').results.length,0));
+
+require('../ocr-layout.js');
+const spatialWord=(text,x,y,w=42,h=18,confidence=90)=>({text,bbox:{x0:x,y0:y,x1:x+w,y1:y+h},confidence});
+const header=[spatialWord('DATE',50,100),spatialWord('TIME',110,100),spatialWord('TYPE',220,100),spatialWord('DESCRIPTION',300,100,100)];
+function date(y,code,time){return [spatialWord('16',50,y,20),spatialWord('Nov',76,y,30),spatialWord('2026,',112,y,50),...(time?[spatialWord(time,50,y+25,90)]:[]),spatialWord(code,221,y+15,30)]}
+test('wrapped rows remain separate, even when a timestamp is unreadable',()=>{
+ const rows=OcrLayout.layout({words:[...header,...date(155,'X10','12:00:00'),...date(225,'X10'),...date(295,'X09'),spatialWord('Helmet',300,310,55),spatialWord('Connected',360,310,75),spatialWord('type:',440,310),spatialWord('H1',490,310,22),spatialWord('2023',30,550),spatialWord('14:45:19',100,550,80)]},650,700).rows;
+ assert.deepEqual(rows.map(x=>x.raw),['X10','X10','X09']);
+ assert.ok(rows.every(r=>r.rect[0]+r.rect[2]<300));
+ assert.match(rows[2].description,/H1/);
+ const result=Core.analyze([{name:'synthetic',text:rows.map(x=>'TYPE: '+x.raw+' | '+x.description).join('\n')}],{id:'local',rules:{}});
+ assert.deepEqual(result.results.map(x=>[x.code,x.count]),[['X10',2],['X09',1]]);
+});
+test('date day and month bounding boxes may overlap slightly',()=>{
+ const rows=OcrLayout.layout({words:[...header,spatialWord('20',50,155,27),spatialWord('Nov',73,155,32),spatialWord('2026,',112,155,50),spatialWord('12:00:00',160,155,45),spatialWord('X01',220,155,32)]},650,700).rows;
+ assert.equal(rows.length,1);assert.equal(rows[0].raw,'X01');
+});
+test('missing header abstains rather than treating descriptive H1 as event',()=>assert.equal(OcrLayout.layout({words:[spatialWord('TYPE',100,20),spatialWord('H1',100,50),spatialWord('Helmet',300,50)]},500,600),null));
+test('single low-confidence OCR reading is not automatically accepted',()=>assert.equal(OcrLayout.select([{text:'##',confidence:32}], 'HH',0).uncertain,true));
+test('two matching readings support event; competing strong reading requires review',()=>{
+ assert.deepEqual(OcrLayout.select([{text:'X01',confidence:87},{text:'X01',confidence:83}], 'X01',75),{code:'X01',uncertain:false,alternatives:['X01']});
+ assert.equal(OcrLayout.select([{text:'X01',confidence:81},{text:'X07',confidence:87}], 'X01',90).uncertain,true);
+});
+test('no general OCR text promotes a different column identifier',()=>{
+ assert.deepEqual(Core.analyze([{name:'synthetic',text:'TYPE: X09 | Helmet Connected: type: H1, ID: ABC123'}],{rules:{}}).results.map(r=>r.code),['X09']);
+});
