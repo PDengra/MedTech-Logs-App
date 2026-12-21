@@ -145,8 +145,11 @@ function typeBox(data,w,h){
  if(size<12||size>w/4||top>=h)return null;
  return [left,top,Math.min(w-left,Math.round(size*1.7)),h-top];
 }
+function isVisualCode(value){
+ return /^(?:#{2}|[A-Z0-9][A-Z0-9_.:/+#-]{0,39})$/i.test(value);
+}
 function readColumn(text){
- return text.toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(x=>/^(?:##|[A-Z]{1,3}\d{1,5})$/.test(x)).map(c=>'TYPE: '+c).join('\n');
+ return text.toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(isVisualCode).map(c=>'TYPE: '+c).join('\n');
 }
 function documented(d,code){
  return Object.hasOwn(d.rules,code)||manualEvidence(d,{code}).length>0;
@@ -295,7 +298,7 @@ async function cellConsensus(worker,img,rect){
  for(const mode of [0,1,2]){
   const result=(await worker.recognize(ocrCellVariant(img,rect,mode))).data;
   const line=readColumn(result.text);
-  if(!/^TYPE: [A-Z]{1,3}\d{1,5}$/.test(line))continue;
+  if(!line.startsWith('TYPE: ')||!isVisualCode(line.slice(6)))continue;
   const code=line.slice(6),v=votes.get(code)||{count:0,confidence:0};
   v.count++;v.confidence+=Number(result.confidence)||0;votes.set(code,v);
  }
@@ -308,12 +311,12 @@ async function checkCells(worker,img,scale,box,first,region,zoom,column,d,change
  const rows=timedRows(first,box);
  if(!rows.length||rows.length>15)return null;
  const [left,,width]=box;
- const anchors=ocrWords(region).map(w=>({code:w.text.trim().toUpperCase(),y:box[1]+(w.bbox.y0+w.bbox.y1)/(2*zoom)})).filter(w=>/^(?:##|[A-Z]{1,3}\d{1,5})$/.test(w.code));
+ const anchors=ocrWords(region).map(w=>({code:w.text.trim().toUpperCase(),y:box[1]+(w.bbox.y0+w.bbox.y1)/(2*zoom)})).filter(w=>isVisualCode(w.code));
  if(anchors.some(a=>!rows.some(r=>Math.abs(a.y-r.y)<width*.35)))return null;
  const lines=column?column.split('\n'):[];
  if(lines.length>rows.length||lines.length!==anchors.length)return null;
  const out=[],edits=[];
- await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#'});
+ await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#-_.:/+'});
  for(const row of rows){
   const index=anchors.findIndex(a=>Math.abs(a.y-row.y)<width*.35);
   const old=index<0?'':lines[index].slice(6);
@@ -342,21 +345,26 @@ async function scanScreen(worker,img,d){
  cleanScreen(pixels.data,w,h);
  ctx.putImageData(pixels,0,0);
  await worker.setParameters({tessedit_pageseg_mode:'6'});
- const first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
+ let first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
+ ctx.drawImage(img,0,0,w,h);
+ const original=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
+ const quality=a=>Number(a.confidence)||0;
+ if(!first.text.trim()||(original.text.trim()&&quality(original)>quality(first)+5))first=original;
+ ctx.putImageData(pixels,0,0);
  const changes=[];
- let full=first.text.trim(),alt='',column='',aligned=false;
+ let full=first.text.trim(),alt=original.text.trim(),column='',aligned=false;
  try{
   const box=typeBox(first,w,h);
   if(box){
    const crop=document.createElement('canvas'),zoom=Math.min(3,3600/box[3]);
    crop.width=Math.round(box[2]*zoom);crop.height=Math.round(box[3]*zoom);
    crop.getContext('2d').drawImage(canvas,...box,0,0,crop.width,crop.height);
-   await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#'});
+   await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#-_.:/+'});
    const region=(await worker.recognize(crop,{}, {text:true,tsv:true,blocks:true})).data;
    const initialZoom=crop.height/box[3];
    column=readColumn(region.text);
    // Documentary matches must not silently change a visual reading.
-   const uncertain=column.split('\n').some(row=>digitOptions(row.slice(6)).length&&!documented(d,row.slice(6)));
+   const uncertain=!!column;
    if(uncertain){
     const attempts=[];
     for(const threshold of [22,38]){
@@ -383,14 +391,15 @@ async function scanScreen(worker,img,d){
   {
    await worker.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'});
    ctx.drawImage(img,0,0,w,h);
-   alt=(await worker.recognize(canvas)).data.text.trim();
+   await worker.setParameters({tessedit_pageseg_mode:'11'});
+   const sparse=(await worker.recognize(canvas)).data.text.trim();
+   alt=[...new Set([alt,sparse].filter(t=>t&&t!==full))].join('\n\n');
   }
  }catch{ /* Conserva la lectura inicial. */ }
  const score=text=>Core.analyze([{name:'OCR',text}],d).results.filter(x=>Object.hasOwn(d.rules,x.code)||manualEvidence(d,x).length).length;
  if(!full)[full,alt]=[alt,full];
  if(/\d/.test(column)){
-  if(aligned)return {text:column,other:[full,alt].filter(Boolean).join('\n\n'),changes};
-  alt=column;
+  return {text:aligned?column:full,other:[...new Set([aligned?full:column,alt].filter(Boolean))].join('\n\n'),changes};
  }
  return {text:full,other:alt,changes};
 }
