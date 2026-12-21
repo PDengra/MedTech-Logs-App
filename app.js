@@ -47,7 +47,10 @@ function spanishNotes(hit,x){
  const add=(label,value)=>notes.push([label,value]);
  const sections=body.split(/\b(telephone instructions?|site visit instructions?|IFU|soluci[oó]n)\b/i);
  const main=sections[0];
- if(/^power loss\b/i.test(main)){
+ if(/^DAM communication failure\b/i.test(main)){
+  add('Incidencia','Fallo de comunicación con el módulo DAM.');
+  if(/problem persists/i.test(main)&&/technical support/i.test(main))add('Si persiste','El manual indica contactar con el soporte técnico del fabricante.');
+ }else if(/^power loss\b/i.test(main)){
   add('Incidencia','Pérdida de alimentación eléctrica.');
   if(/electricity shutdown/i.test(main)&&/image/i.test(main)&&/not as (?:a )?pop.?up/i.test(main))
    add('Cómo aparece','Cuando se interrumpe el suministro, el equipo muestra una imagen en lugar de una ventana emergente.');
@@ -253,6 +256,53 @@ function byDescription(column,first,region,box,zoom,d,changes){
  });
  return fixed.join('\n');
 }
+function timedRows(first,box){
+ const [left,top,width]=box,words=ocrWords(first);
+ const mid=w=>(w.bbox.y0+w.bbox.y1)/2;
+ const times=words.filter(w=>w.bbox.x1<=left&&w.bbox.y0>top&&/^(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(w.text.trim())).sort((a,b)=>mid(a)-mid(b));
+ return times.map(t=>{
+  const y=mid(t),right=left+width;
+  const nearby=words.filter(w=>w.bbox.x0>=right&&Math.abs(mid(w)-y)<width*.32&&/[a-z]/i.test(w.text)).sort((a,b)=>a.bbox.x0-b.bbox.x0);
+  const connected=nearby.some((w,i)=>/^helmet$/i.test(w.text)&&w.bbox.x0-right<width&&nearby.slice(i+1).some(n=>/^connected[:.]?$/i.test(n.text)&&Math.abs(mid(w)-mid(n))<width*.1&&n.bbox.x0-w.bbox.x1<width*.35));
+  return {y,connected};
+ });
+}
+async function checkCells(worker,img,scale,box,first,region,zoom,column,d,changes){
+ const rows=timedRows(first,box);
+ if(!rows.length||rows.length>15)return null;
+ const [left,,width]=box;
+ const anchors=ocrWords(region).map(w=>({code:w.text.trim().toUpperCase(),y:box[1]+(w.bbox.y0+w.bbox.y1)/(2*zoom)})).filter(w=>/^(?:##|[A-Z]{1,3}\d{1,5})$/.test(w.code));
+ if(anchors.some(a=>!rows.some(r=>Math.abs(a.y-r.y)<width*.35)))return null;
+ const lines=column?column.split('\n'):[];
+ if(lines.length>rows.length||lines.length!==anchors.length)return null;
+ const out=[],edits=[];
+ await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#'});
+ for(const row of rows){
+  const index=anchors.findIndex(a=>Math.abs(a.y-row.y)<width*.35);
+  const old=index<0?'':lines[index].slice(6);
+  let code=old;
+  if(old!=='##'){
+   const cell=document.createElement('canvas');
+   cell.width=368;cell.height=176;
+   cell.getContext('2d').drawImage(img,left/scale,(row.y-width*.26)/scale,width/scale,width*.48/scale,0,0,368,176);
+   const one=readColumn((await worker.recognize(cell)).data.text);
+   const single=/^TYPE: [A-Z]{1,3}\d{1,5}$/.test(one)?one.slice(6):'';
+   const normalized=single.replace(/^([A-Z])O(?=\d)/,(_,prefix)=>prefix+'0');
+   if(normalized!==single&&(!old||old===single)&&!documented(d,single)&&documented(d,normalized)){
+    code=normalized;
+    edits.push(single+' → '+code+' (cero contrastado con la referencia local)');
+   }else if(single&&(!old||(!documented(d,old)&&single!==old&&
+    (documented(d,single)||old.replace(/^([A-Z])O(?=\d)/,(_,prefix)=>prefix+'0')===single||(single.length===old.length+1&&single.replace(/^([A-Z]+)0/,'$1')===old))))){
+    code=single;
+    edits.push((old||'Fila recuperada')+' → '+code+' (celda individual)');
+   }
+  }
+  if(!code)return null;
+  out.push('TYPE: '+code+(row.connected&&code!=='##'?' | Helmet Connected':''));
+ }
+ changes.push(...edits);
+ return out.join('\n');
+}
 async function scanScreen(worker,img,d){
  const scale=Math.min(1,2100/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');
@@ -265,7 +315,7 @@ async function scanScreen(worker,img,d){
  await worker.setParameters({tessedit_pageseg_mode:'6'});
  const first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
  const changes=[];
- let full=first.text.trim(),alt='',column='';
+ let full=first.text.trim(),alt='',column='',aligned=false;
  try{
   const box=typeBox(first,w,h);
   if(box){
@@ -274,6 +324,7 @@ async function scanScreen(worker,img,d){
    crop.getContext('2d').drawImage(canvas,...box,0,0,crop.width,crop.height);
    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#'});
    const region=(await worker.recognize(crop,{}, {text:true,tsv:true,blocks:true})).data;
+   const initialZoom=crop.height/box[3];
    column=readColumn(region.text);
    column=byDescription(column,first,region,box,crop.height/box[3],d,changes);
    const uncertain=column.split('\n').some(row=>digitOptions(row.slice(6)).length&&!documented(d,row.slice(6)));
@@ -292,6 +343,8 @@ async function scanScreen(worker,img,d){
     }
     column=agreeColumn(column,attempts,d,changes);
    }
+   const checked=await checkCells(worker,img,scale,box,first,region,initialZoom,column,d,changes);
+   if(checked){column=checked;aligned=true}
   }
   if(!/\d/.test(column)){
    await worker.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'});
@@ -302,7 +355,7 @@ async function scanScreen(worker,img,d){
  const score=text=>Core.analyze([{name:'OCR',text}],d).results.filter(x=>Object.hasOwn(d.rules,x.code)||manualEvidence(d,x).length).length;
  if(!full||score(alt)>score(full))[full,alt]=[alt,full];
  if(/\d/.test(column)){
-  if(changes.length||score(column)>=score(full))return {text:column,other:full,changes};
+  if(aligned||changes.length||score(column)>=score(full))return {text:column,other:full,changes};
   alt=column;
  }
  return {text:full,other:alt};
@@ -328,6 +381,7 @@ function documentRule(d,x){
  if(rows.length!==1)return base;
  const {hit,row}=rows[0];
  base.source=source(hit);
+ if(/^DAM\s+communication\s+failure\b/i.test(row))return {...base,severity:'error',title:'Fallo de comunicación con el módulo DAM',cause:'El equipo registró un fallo de comunicación. Este evento por sí solo no identifica el componente responsable.'};
  if(/^power\s+loss\b/i.test(row))return {...base,severity:'warning',title:'Pérdida de alimentación eléctrica',cause:'El registro indica una interrupción de alimentación. El código por sí solo no permite determinar su origen.'};
  const high=/^high\s+coil\s+temperature\b/i.test(row);
  const title=row.split(/[\uE000-\uF8FF•■▪]/)[0].trim();
@@ -342,11 +396,11 @@ function documentRule(d,x){
  return base;
 }
 function withManual(report,d){
- if(!d?.docs?.length)return report;
  let changed=false;
  const results=report.results.map(x=>{
   if(x.rule.severity!=='unknown'||Object.hasOwn(d.rules,x.code))return x;
-  const rule=documentRule(d,x);
+  const connection=x.count===x.examples.length&&x.examples.length>0&&x.examples.every(a=>a.line.trim()==='TYPE: '+x.code+' | Helmet Connected');
+  const rule=documentRule(d,x)||(connection?{title:'Casco conectado',severity:'info',cause:'La descripción de la fila indica que se conectó el casco.',source:'Descripción de la pantalla · lectura OCR sin ficha del manual',steps:[]}:null);
   if(!rule)return x;
   changed=true;return {...x,rule};
  });
@@ -433,7 +487,7 @@ async function recognizePhoto(append=false){
  const analysis=withManual(Core.analyze([{name:'Texto de las capturas',text:input}],d),d);
  offerReview(input,d);
  render({...analysis,photo:true,suggestions:Core.candidates(input,d.rules),serial:v('serial'),label:d.maker+' '+d.model});
- $('photostatus').textContent=(scan.changes?.length?'OCR corregido con apoyo del manual o las fichas locales: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
+ $('photostatus').textContent=(scan.changes?.length?'Revisión de la lectura OCR: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
  status('OCR completado · revisa el informe provisional');
  }catch(err){$('photostatus').textContent='Error OCR: '+err.message;status($('photostatus').textContent)}
  finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo','camera','photo']){const el=$(k);if(el)el.disabled=false}}
