@@ -284,9 +284,9 @@ function offerReview(input,d){
 function reviewPhotoRows(pending){
  const area=$('codeReview'), originalDevice=device()?.id;
  if(!pending?.length)return;
- const title=document.createElement('p');title.textContent='Filas pendientes: comprueba el código en la fotografía antes de incorporarlo.';area.append(title);
+ const title=document.createElement('p');title.className='code-review-title';const updatePending=n=>title.textContent=n+' fila(s) pendientes de confirmar. Comprueba los recortes de los códigos antes de incorporarlos.';updatePending(pending.length);area.append(title);
  for(const row of pending){
-  const box=document.createElement('div'),label=document.createElement('p');
+  const box=document.createElement('div'),label=document.createElement('p');box.className='ocr-pending-row';
   label.textContent=row.stamp+' · '+(row.description||'Sin descripción legible')+' · lectura: '+(row.raw||'sin código');box.append(label);
   if(row.preview){const preview=document.createElement('img');preview.src=row.preview;preview.alt='Recorte original de la celda del código';preview.style.cssText='display:block;max-width:220px;max-height:110px;margin:6px 0';box.append(preview)}
   const input=document.createElement('input');input.type='text';input.placeholder='Código visible en la foto';input.maxLength=40;
@@ -296,7 +296,7 @@ function reviewPhotoRows(pending){
   accept.onclick=()=>{if(device()?.id!==originalDevice||ocrBusy){status('Selecciona el equipo de la captura antes de confirmar.');return}const code=input.value.trim().toUpperCase();if(!/^(?:##|#?[A-Z0-9][A-Z0-9_.:/+#-]{0,39})$/.test(code)){status('Introduce el código exacto visible');return}
    $('logText').value=[v('logText').trim(),'TYPE: '+code+(row.description?' | '+row.description:'')].filter(Boolean).join('\n');
    const d=device(),analysis=withManual(Core.analyze([{name:'Texto de las capturas',text:v('logText')}],d),d);
-   render({...analysis,photo:true,suggestions:[],label:d.maker+' '+d.model});box.remove();
+   render({...analysis,photo:true,suggestions:[],label:d.maker+' '+d.model});box.remove();const remaining=area.querySelectorAll('.ocr-pending-row').length;if(remaining){updatePending(remaining);$('photostatus').textContent='Revisión manual: '+remaining+' fila(s) por confirmar.'}else{title.remove();$('photostatus').textContent='Todas las filas pendientes han sido confirmadas.';status('OCR revisado.');}
   };
   box.append(input,accept);area.append(box);
  }
@@ -545,17 +545,28 @@ async function scanScreen(worker,img,d,isActive=()=>true){
     const result=(await worker.recognize(crop)).data;reads.push({text:result.text,confidence:result.confidence});
    }catch(e){changes.push('Lectura adicional interrumpida: '+e.message);break}
   }
+  if(row.alternateRect&&!OcrLayout.candidate(row.raw)&&!reads.some(r=>OcrLayout.candidate(r.text))){
+   // Wide column crops can include separators when a short code was not
+   // recognized in the first pass. Try the older centered crop as a fallback.
+   const alternate=row.alternateRect.map(v=>v/full.scale);
+   for(const [mode,variant] of [['7',1],['8',2],['13',1]]){
+    if(!isActive())throw Error('Reconocimiento cancelado');
+    try{await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#-_.:/+'});
+     const result=(await worker.recognize(scanCanvas(img,alternate,variant).canvas)).data;reads.push({text:result.text,confidence:result.confidence});
+    }catch(e){break}
+   }
+  }
   if(!isActive())throw Error('Reconocimiento cancelado');
-  const picked=OcrLayout.select(reads,row.raw,row.rawConfidence);
-  // Never substitute a code using the manual or invent a missing row.
-  if(picked.code&&!picked.uncertain){
+  const picked=OcrLayout.select(reads,row.raw,row.rawConfidence),prefixOptions=OcrLayout.prefixAlternatives(picked.code,detected.rows);
+  // Never substitute a code using the manual or invent a missing row. Mixed-column I/1 and O/0 ambiguity must be confirmed.
+  if(picked.code&&!picked.uncertain&&!prefixOptions.length){
    lines.push('TYPE: '+picked.code+(row.description?' | '+row.description:''));
   }else{
-   const options=[...new Set([picked.code,...picked.alternatives,OcrLayout.candidate(row.raw)].filter(Boolean))];
+   const options=[...new Set([picked.code,...picked.alternatives,...prefixOptions,OcrLayout.candidate(row.raw)].filter(Boolean))];
    pending.push({stamp:row.stamp,raw:row.raw,options,description:row.description,rect,preview:scanCanvas(img,rect,0).canvas.toDataURL('image/png')});
   }
  }
- if(pending.length)changes.push(pending.length+' fila(s) requieren confirmar el código');
+ changes.push(detected.rows.length+' filas localizadas · '+lines.length+' leídas'+(pending.length?' · '+pending.length+' por confirmar':''));
  return {text:lines.join('\n'),other,confidence,changes,pending,unresolved:false};
 }
 function sameModel(a,b){
@@ -566,6 +577,10 @@ function sameModel(a,b){
 function eventMeaning(text,documentary=false){
  const row=String(text||'').replace(/^[•■▪\s]+/,'').replace(/\s+/g,' ').trim();
  const known=(severity,title,cause)=>({severity,title,cause,steps:[]});
+ // Classify only an explicit severity label in the event itself; no model-specific diagnosis.
+ if(/^(?:error|fault|failure|fallo|aver[ií]a)\s*:/i.test(row))return known('error','Fallo indicado por el equipo','La descripción etiqueta explícitamente el registro como fallo o error. No confirma el componente responsable ni su causa.');
+ if(/^(?:warning|warn|aviso|advertencia)\s*:/i.test(row))return known('warning','Aviso indicado por el equipo','La descripción etiqueta explícitamente el registro como aviso. Consulta el manual del modelo para determinar su significado y actuación.');
+ if(/^(?:info|information|informaci[oó]n|informativo)\s*:/i.test(row))return known('info','Evento informativo indicado por el equipo','La descripción etiqueta explícitamente el registro como informativo; este evento aislado no acredita el estado funcional del equipo.');
  if(/^sensor\s+mismatch\b/i.test(row))return known('error','Discordancia entre sensores del casco','El registro indica una discordancia entre sensores. No identifica por sí solo el componente averiado.');
  if(/^DAM\s+communication\s+failure\b/i.test(row))return known('error','Fallo de comunicación con el módulo DAM','El equipo registró un fallo de comunicación. El evento no identifica por sí solo el componente responsable.');
  if(/^MCU\s+communication\s+failure\b/i.test(row))return known('error','Fallo de comunicación con la unidad de control (MCU)','El registro informa de un fallo de comunicación con la unidad de control; no confirma su origen.');
@@ -779,7 +794,7 @@ function workerRepairTranslation(steps,progress,block){
    repairActive=null;err?reject(err):resolve(result);
   };
   try{
-   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=415',{type:'module'});
+   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=416',{type:'module'});
    repairActive={block,cancel:()=>finish(Error('Traducción cancelada.'))};
    timer=setTimeout(()=>finish(Error('Tiempo de traducción agotado.')),240000);
    repairWorker.onerror=()=>finish(Error('El motor de traducción no se pudo iniciar.'));

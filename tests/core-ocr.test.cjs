@@ -262,3 +262,28 @@ test('manual deletion is scoped to the selected device and document ID and requi
  assert.match(source,/d\.docs\.splice\(index,1\)/);
  assert.match(source,/catch\(err\)\{d\.docs\.splice\(index,0,doc\)/);
 });
+
+test('explicit code column expands beyond a short CODE header, not into the description',()=>{
+ const hdr=[spatialWord('DATE',50,100,60),spatialWord('TIME',124,100,62),spatialWord('CODE',400,100,64),spatialWord('DESCRIPTION',600,100,150)];
+ const row=[spatialWord('21',55,160,29),spatialWord('Dec',98,160,46),spatialWord('2026',155,160,63),spatialWord('14:31:08',55,195,109),spatialWord('WO15',400,179,93),spatialWord('Warning:',600,179,105),spatialWord('H1',710,179,24)];
+ const layout=OcrLayout.layout({words:[...hdr,...row]},1400,850);
+ assert.equal(layout.rows[0].raw,'WO15');
+ assert.ok(layout.rows[0].rect[0]+layout.rows[0].rect[2]>=493,'must include full glyph');
+ assert.ok(layout.rows[0].rect[0]+layout.rows[0].rect[2]<600,'must not enter description');
+});
+test('mixed alphanumeric column flags leading I/1 ambiguity without rewriting numeric codes',()=>{
+ const rows=['E201','WO15','1004','F032','E201'].map(raw=>({raw}));
+ assert.deepEqual(OcrLayout.prefixAlternatives('1004',rows),['I004']);
+ assert.deepEqual(OcrLayout.prefixAlternatives('1004',[{raw:'1004'},{raw:'0023'}]),[]);
+ assert.deepEqual(OcrLayout.prefixAlternatives('E201',rows),[]);
+ const choice=OcrLayout.select([{text:'1004',confidence:96},{text:'1004',confidence:95}], '1004',96);
+ assert.equal(choice.code,'1004');
+});
+test('explicit generic severity labels classify without any manual, not a component diagnosis',()=>{
+ const d={...manual,docs:[]};
+ const text='TYPE: E201 | Error: control module communication failure\nTYPE: W015 | Warning: cooling fan speed below threshold\nTYPE: I004 | Information: self-test completed\nTYPE: F032 | Fault: internal temperature sensor signal lost\nTYPE: E201 | Error: control module communication failure';
+ const result=vm.runInContext('withManual',context)(analyze(text),d);
+ const summary=Object.fromEntries(result.results.map(x=>[x.code,[x.count,x.rule.severity]]));
+ assert.deepEqual(summary,{E201:[2,'error'],F032:[1,'error'],W015:[1,'warning'],I004:[1,'info']});
+ assert.ok(result.results.every(x=>x.rule.steps.length===0));
+});

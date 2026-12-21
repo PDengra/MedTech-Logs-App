@@ -99,3 +99,6 @@
 .manual-library-actions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .delete-manual{color:var(--sev-error);border-color:var(--sev-error)}
 @media(max-width:520px){.manual-library-actions{width:100%}.manual-library-actions button{flex:1}}
+
+/* v4.16: distinguish unresolved OCR cells from a missing manual. */
+.code-review-title{padding:10px 12px;border:1px solid var(--sev-warning);color:var(--sev-warning);border-radius:8px;font-weight:650}
