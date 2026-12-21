@@ -36,3 +36,12 @@ assert.equal(vm.runInContext("typeBox({words:[]},800,900)",ctx),null);
 assert.equal(vm.runInContext("typeBox({words:[{text:'TYPE',bbox:{x0:112,x1:172,y0:204,y1:224}}]},800,900)[1]",ctx),228);
 assert.match(vm.runInContext("manualSummary({results:[{code:'X07'}]},{docs:[{name:'Guía',pages:['texto','Description X07 Example warning']}]})",ctx),/pág. 2/);
 assert.equal(Core.analyze([{text:'TYPE: ##'}],{rules:{'##':{severity:'info'}}}).results[0].code,'##');
+assert.equal(vm.runInContext("sameModel({maker:'Acme',model:'104'},{maker:'ACME',model:'Model 104'})",ctx),true);
+assert.equal(vm.runInContext("sameModel({maker:'Acme',model:'104A'},{maker:'ACME',model:'Model 104'})",ctx),false);
+assert.equal(vm.runInContext("sameModel({maker:'Other',model:'104'},{maker:'ACME',model:'Model 104'})",ctx),false);
+for(const [row,expected] of [['High Coil Temperature • only popup appears','warning'],['High Coil Temperature • reached maximum and treatment stopped','error'],['High Coil Temperature • check cable','unknown'],['Other message • treatment stopped','unknown']]){
+ ctx.sample=row;
+ const result=vm.runInContext("withManual(Core.analyze([{name:'test',text:'X07'}],{rules:{}}),{rules:{},docs:[{name:'mock',pages:['Displayed Message Description Root Cause X07 '+sample]}]})",ctx);
+ assert.equal(result.results[0].rule.severity,expected);
+ assert.equal(result.results[0].rule.documentary,true);
+}

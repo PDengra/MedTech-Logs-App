@@ -1,7 +1,7 @@
 'use strict';const $=id=>document.getElementById(id),v=id=>$(id).value,e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),status=s=>$('status').textContent=s;let db,state,report;const id=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);function request(r){return new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}async function open(){const r=indexedDB.open('medtech-local',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');db=await request(r);state=await request(db.transaction('data').objectStore('data').get('state'));if(!state){state={devices:[{id:'local',maker:'Equipo',model:'local',rules:{},docs:[],cases:[],samples:[]}],history:[],glossary:{}};await save()}refresh();status('Listo · almacenamiento local');}function save(){return new Promise((ok,no)=>{const t=db.transaction('data','readwrite');t.objectStore('data').put(state,'state');t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error||Error('No se guardaron los datos'))})}function device(lib=false){return state.devices.find(d=>d.id===v(lib?'libdevice':'device'))}function refresh(){for(const k of ['device','libdevice']){const prev=v(k)||state.active;$(k).innerHTML=state.devices.map(d=>`<option value="${e(d.id)}">${e(d.maker+' '+d.model)}</option>`).join('');if(state.devices.some(d=>d.id===prev))$(k).value=prev}library();history()}function coverage(){
  const d=device();if(!d)return;
  const count=Object.keys(d.rules).length;
- $('coverage').textContent=d.maker+' '+d.model+' · '+count+' fichas · '+d.docs.length+' manuales en este navegador. '+(!count?'El PDF permite consultar referencias. Importa fichas para ver la clasificación. ':'')+(!d.docs.length?'Añade el PDF para ver extractos.':'');
+ $('coverage').textContent=d.maker+' '+d.model+' · '+count+' fichas · '+d.docs.length+' manuales en este navegador. '+(!count?'El PDF aporta referencias y lecturas automáticas. Importa fichas para consultar comprobaciones específicas. ':'')+(!d.docs.length?'Añade el PDF para ver extractos.':'');
 }
 function activate(){
  state.active=v('device');$('libdevice').value=state.active;library();
@@ -106,6 +106,57 @@ async function scanScreen(worker,img,d){
  }
  return {text:full,other:alt};
 }
+function sameModel(a,b){
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
+ const model=s=>norm(s).replace(/^model(?:o)?\s+(?=\d)/,'');
+ return !!norm(a.maker)&&!!model(a.model)&&norm(a.maker)===norm(b.maker)&&model(a.model)===model(b.model);
+}
+function documentRule(d,x){
+ const hits=manualEvidence(d,x);
+ if(!hits.length)return null;
+ const rows=hits.map(hit=>{
+  const match=new RegExp('(?:^|[^A-Z0-9])'+x.code+'(?![A-Z0-9])','i').exec(hit.text);
+  if(!match)return null;
+  const before=hit.text.slice(0,match.index);
+  if(!/(?:displayed\s+message|root\s+cause|mensaje\s+mostrado|causa\s+raíz)/i.test(before))return null;
+  const row=hit.text.slice(match.index+match[0].length).trim().replace(/\s+/g,' ').split(/\b(?:IFU|Table\s+\d+|[A-Z]{1,3}\d{1,5})\b/)[0].slice(0,310);
+  return {hit,row};
+ }).filter(Boolean);
+ const source=h=>h.name+' · pág. '+h.page;
+ const base={documentary:true,severity:'unknown',steps:[],title:'Referencia en el manual',cause:'Hay una referencia al código. Comprueba el contexto en el extracto antes de clasificarlo.',source:source(hits[0])};
+ if(rows.length!==1)return base;
+ const {hit,row}=rows[0];
+ base.source=source(hit);
+ const high=/^high\s+coil\s+temperature\b/i.test(row);
+ const title=row.split(/[\uE000-\uF8FF•■▪]/)[0].trim();
+ if(high)base.title='Temperatura elevada de la bobina';
+ else if(title.length>2&&title.length<70)base.title=title;
+ if(!high)return base;
+ const stop=/\btreatment (?:was |is )?stopped\b/i.test(row);
+ const notice=/\bonly (?:a )?pop[- ]?up appears\b/i.test(row);
+ const max=/\breached (?:the )?maximum\b/i.test(row);
+ if(stop&&!notice&&max)return {...base,severity:'error',title:'Temperatura máxima de la bobina',cause:'El manual describe una parada del tratamiento por temperatura máxima. El registro por sí solo no identifica el componente responsable.'};
+ if(notice&&!stop&&!max)return {...base,severity:'warning',cause:'El manual describe un aviso en pantalla al alcanzar el umbral de temperatura elevada. El código por sí solo no confirma una avería de la refrigeración.'};
+ return base;
+}
+function withManual(report,d){
+ if(!d?.docs?.length)return report;
+ let changed=false;
+ const results=report.results.map(x=>{
+  if(x.rule.severity!=='unknown'||Object.hasOwn(d.rules,x.code))return x;
+  const rule=documentRule(d,x);
+  if(!rule)return x;
+  changed=true;return {...x,rule};
+ });
+ if(!changed)return report;
+ const order={error:0,warning:1,unknown:2,info:3};
+ results.sort((a,b)=>order[a.rule.severity]-order[b.rule.severity]||b.count-a.count);
+ return {...report,results,status:results.some(x=>x.rule.severity==='error')?'Posible fallo registrado · revisar':'Referencias del manual · revisar'};
+}
+function severityText(rule){
+ const label={warning:'Aviso',error:'Error',info:'Información'}[rule.severity];
+ return (label?label+' · ':'')+rule.title+(rule.documentary?' (lectura automática)':'');
+}
 function manualSummary(r,d){
  if(!d)return '';
  const lead=r.photo?'<h2>Lectura provisional · verifica la foto</h2><p>Solo texto acumulado del cuadro de análisis. Comprueba si falta alguna fila.</p>':'';
@@ -116,12 +167,12 @@ function manualSummary(r,d){
   const best=found.find(h=>/displayed message|root cause|descripci[oó]n/i.test(h.text))||found[0];
   const pos=best.text.toUpperCase().indexOf(x.code);
   const title=best.text.slice(pos+x.code.length).trim().split(/[\uE000-\uF8FF•■▪\n]/)[0].trim();
-  return '<p><strong>'+e(x.code)+'</strong> · '+e(best.name)+' · pág. '+best.page+'<br>'+e(title.slice(0,100))+'</p>';
+  return '<p><strong>'+e(x.code)+'</strong> · '+e(best.name)+' · pág. '+best.page+'<br>'+e(x.rule?.documentary||x.rule?.severity&&x.rule.severity!=='unknown'?severityText(x.rule):title.slice(0,100))+'</p>';
  }).join('');
  return lead+'<section class="panel"><h3>Consulta del manual local</h3>'+(hits||'<p>Sin coincidencias verificables. Revisa el texto OCR y el modelo.</p>')+'<small>Contrasta cada referencia con la página original. Abre cada código para ver los extractos disponibles.</small></section>';
 }
-function render(r){report=r;const d=state.devices.find(x=>x.id===r.device);$('result').innerHTML=manualSummary(r,d)+`<article><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} mensajes sin clasificar</p><p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card"><details class="log-details"><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(x.rule.title)}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${['error','warning'].includes(String(x.rule.severity).toLowerCase())?`<h3>Guía técnica · comprobaciones</h3>${(x.rule.steps||[]).map(s=>`<p class="tech-step">${e(s)}</p>`).join('')}`:x.rule.severity!=='info'?'<p>Sin validar. Revisar la documentación del equipo.</p>':'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>'}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto del manual · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
-action('run',async()=>{$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length)throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');const d=device();const result=Core.analyze(sources,d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model,serial:v('serial')})});$('demo').onclick=()=>{
+function render(r){const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=manualSummary(r,d)+`<article><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p><p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card"><details class="log-details" ${x.rule.documentary&&r.results.length<=5?"open":""}><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':['error','warning'].includes(String(x.rule.severity).toLowerCase())?`<h3>Guía técnica · comprobaciones</h3>${(x.rule.steps||[]).map(s=>`<p class="tech-step">${e(s)}</p>`).join('')}`:x.rule.severity!=='info'?'<p>Sin validar. Revisar la documentación del equipo.</p>':'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>'}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto del manual · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
+action('run',async()=>{$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length)throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');const d=device();const result=withManual(Core.analyze(sources,d),d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model,serial:v('serial')})});$('demo').onclick=()=>{
  const demo={id:'demo-synthetic',maker:'Simulación',model:'Banco virtual',rules:{
  DEMO01:{title:'Aviso ficticio de prueba',severity:'warning',cause:'Evento sintético para probar la aplicación.',steps:['Revisar el registro de ejemplo.'],source:'Demostración ficticia'}
  }};
@@ -136,7 +187,10 @@ action('importRules',async()=>{
  if(!entries.length||entries.length>500||entries.some(([k,r])=>!(/^[A-Z0-9_.-]{1,32}$/.test(k)||k==='##')||!r||typeof r.title!=='string'||typeof r.cause!=='string'||!['info','warning','error','unknown'].includes(r.severity)||!Array.isArray(r.steps)||!r.steps.every(s=>typeof s==='string')||(r.source!=null&&typeof r.source!=='string')))throw Error('Fichas inválidas');
  const previous=state;
  const next=structuredClone(state);
- let d=next.devices.find(x=>x.maker===pack.maker&&x.model===pack.model);
+ const compatible=next.devices.filter(x=>sameModel(x,pack));
+ let d=compatible.find(x=>x.id===next.active)||compatible.find(x=>x.maker===pack.maker&&x.model===pack.model);
+ if(!d&&compatible.length===1)d=compatible[0];
+ if(!d&&compatible.length>1)throw Error('Selecciona primero el equipo de destino en Analizar.');
  if(!d){d={id:id(),maker:pack.maker,model:pack.model,rules:{},docs:[],cases:[],samples:[]};next.devices.push(d)}
  const add=entries.filter(([k])=>!Object.hasOwn(d.rules,k));
  if(!confirm(d.maker+' '+d.model+' · Añadir '+add.length+' fichas locales y conservar las existentes. ¿Continuar?'))return;
@@ -174,7 +228,7 @@ async function recognizePhoto(append=false){
  if(!t)throw Error('No se reconoció texto nuevo. Repite la foto o pega el texto manualmente. El texto anterior no ha cambiado.');
  $('logText').value=append&&v('logText').trim()?v('logText').trim()+'\n'+t:t;
  const d=device(),input=v('logText');
- const analysis=Core.analyze([{name:'Texto de las capturas',text:input}],d);
+ const analysis=withManual(Core.analyze([{name:'Texto de las capturas',text:input}],d),d);
  render({...analysis,photo:true,suggestions:Core.candidates(input,d.rules),serial:v('serial'),label:d.maker+' '+d.model});
  $('photostatus').textContent='Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
  status('OCR completado · revisa el informe provisional');

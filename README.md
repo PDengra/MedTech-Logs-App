@@ -1,11 +1,11 @@
-# MedTech Logs Local v3.1
+# MedTech Logs Local v3.2
 
 Aplicación web de análisis documental. La distribución pública no incluye fichas de fabricante. La demostración es ficticia y se ejecuta por separado.
 
 ## Uso
 
 1. Abre la aplicación por HTTPS o en localhost. Selecciona «Ver ejemplo ficticio» para probar el informe.
-2. En Equipos crea un modelo y añade fichas autorizadas. Para importar una biblioteca local usa Ajustes → Fichas privadas → Importar fichas sin reemplazar datos. Se busca una coincidencia exacta de fabricante y modelo o se crea un equipo. Las fichas existentes tienen prioridad.
+2. En Equipos crea un modelo y añade fichas autorizadas. Para importar una biblioteca local usa Ajustes → Fichas privadas → Importar fichas sin reemplazar datos. Al importar, se ignoran mayúsculas y los prefijos Model o Modelo antes de un número. Se prioriza el equipo activo compatible y se pide confirmación. Las fichas existentes tienen prioridad.
 3. Comprueba el equipo seleccionado antes de analizar texto, archivos o fotografías. Verifica los códigos reconocidos y la documentación original. Los códigos sin ficha quedan sin validar.
 4. Exporta periódicamente la copia completa desde Ajustes. Restaurar esa copia reemplaza la biblioteca y el historial. La importación de fichas es independiente.
 
@@ -21,7 +21,7 @@ Los archivos locales y los informes se almacenan en IndexedDB de este navegador,
 
 El núcleo utiliza reglas y búsqueda literal. OCR y PDF descargan dependencias externas y pueden requerir Internet. Se admiten LOG, TXT, CSV, ZIP y GZ según soporte del navegador. La lectura automática puede contener errores. Las coincidencias no confirman causas ni aptitud clínica.
 
-Para actualizar una instalación anterior, abre la aplicación con conexión y vuelve a cargarla hasta ver v3.1. No borres los datos locales. Los cambios de esta versión no eliminan versiones antiguas del historial Git.
+Para actualizar una instalación anterior, abre la aplicación con conexión y vuelve a cargarla hasta ver v3.2. No borres los datos locales. Los cambios de esta versión no eliminan versiones antiguas del historial Git.
 
 ## Revisión de registros
 
@@ -31,4 +31,6 @@ El cuadro de análisis permite corregir el OCR o pegar texto. Se analiza junto c
 
 Analizar muestra las fichas y los manuales del modelo seleccionado. Importa primero las fichas y añade el PDF al mismo modelo en ese navegador. El PDF aporta extractos y no crea fichas. El OCR intenta una segunda lectura como bloque de texto. Compara las dos lecturas antes de analizar. Solo se procesa el texto principal junto con los archivos seleccionados. Las posibles confusiones de caracteres se sugieren para revisión sin asignar una avería.
 
-En v3.1 la cámara busca el encabezado TYPE o TIPO, intenta leer la columna y compara las coincidencias con la lectura completa. Muestra automáticamente un informe provisional del texto acumulado. Los archivos adjuntos se incorporan al pulsar Analizar registros. Verifica los códigos, las filas omitidas y los extractos locales. Una coincidencia documental no valida el diagnóstico.
+En v3.2 la cámara busca el encabezado TYPE o TIPO, intenta leer la columna y compara las coincidencias con la lectura completa. Muestra automáticamente un informe provisional del texto acumulado. Los archivos adjuntos se incorporan al pulsar Analizar registros. Verifica los códigos, las filas omitidas y los extractos locales. Una coincidencia documental no valida el diagnóstico.
+
+Con el PDF local, las coincidencias sin ficha muestran la referencia encontrada. En tablas compatibles se distinguen avisos de temperatura y paradas mediante frases explícitas. Son interpretaciones provisionales. Las fichas locales tienen prioridad. Los informes antiguos conservan su resultado original.
