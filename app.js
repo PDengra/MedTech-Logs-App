@@ -115,7 +115,7 @@ function review(r){
  (r.preview?.length?'<details open><summary>Primeras líneas leídas</summary>'+r.preview.map(excerpt).join('')+'</details>':'')+'</div>';
 }
 function cleanScreen(data,w,h,threshold=32){
- const stride=w+1, integral=new Uint32Array(stride*(h+1));
+ const stride=w+1, integral=new Float64Array(stride*(h+1));
  for(let y=0;y<h;y++){
   let sum=0;
   for(let x=0;x<w;x++){
@@ -137,7 +137,7 @@ function ocrWords(data){
  return data.words?.length?data.words:(data.tsv||'').split('\n').map(l=>l.split('\t')).filter(r=>r[0]==='5').map(r=>({text:r[11]||'',bbox:{x0:+r[6],y0:+r[7],x1:+r[6]+ +r[8],y1:+r[7]+ +r[9]}}));
 }
 function typeBox(data,w,h){
- const words=ocrWords(data);
+ const words=ocrWords(data).filter(w=>w.bbox&&[w.bbox.x0,w.bbox.y0,w.bbox.x1,w.bbox.y1].every(Number.isFinite));
  const label=words.find(x=>/^(TYPE|TIPO|CODE|CÓDIGO|CODIGO|ERROR|FAULT|ALARM)$/i.test(x.text.trim()));
  if(!label)return null;
  const {x0,y0,x1,y1}=label.bbox, size=x1-x0;
@@ -431,11 +431,11 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
    const sparse=(await worker.recognize(canvas)).data.text.trim();
    alt=[...new Set([alt,sparse].filter(t=>t&&t!==full))].join('\n\n');
   }
- }catch{ /* Conserva la lectura inicial. */ }
- const score=text=>Core.analyze([{name:'OCR',text}],d).results.filter(x=>Object.hasOwn(d.rules,x.code)||manualEvidence(d,x).length).length;
+ }catch(err){changes.push('Lectura adicional incompleta: '+(err?.message||'error OCR'));}
+ 
  if(!full)[full,alt]=[alt,full];
  if(/\d/.test(column)){
-  return {text:aligned?column:full,other:[...new Set([aligned?full:column,alt].filter(Boolean))].join('\n\n'),changes};
+  return {text:full||column,other:[...new Set([column,alt].filter(t=>t&&t!==full))].join('\n\n'),changes};
  }
  return {text:full,other:alt,changes};
 }
