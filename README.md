@@ -1,4 +1,4 @@
-# MedTech Logs App · v4.8 beta
+# MedTech Logs App · v4.9 beta
 
 Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
@@ -52,3 +52,7 @@ La lectura de la columna también se contrasta con la descripción de la misma f
 Los extractos de tablas numeradas se delimitan en cada página. Los resúmenes locales en español se basan en frases reconocidas y pueden ser parciales. El botón de traducción inglés-español utiliza la API Translator del navegador cuando está disponible. Puede ser necesario descargar el modelo. Comprueba el PDF original, especialmente las cifras, las negaciones y las instrucciones técnicas.
 
 En tablas con horas legibles a la izquierda de TYPE se vuelve a leer cada celda por separado. La descripción de conexión se conserva como evidencia de la pantalla, sin copiar el identificador ni el tipo del accesorio al código. Cuando faltan las referencias de posición se conserva la lectura de columna o de pantalla.
+
+## Consulta complementaria con IA (v4.9)
+
+En los códigos sin clasificar o los fallos/avisos sin pautas documentadas aparece una sección para revisar una pregunta, copiarla y abrir ChatGPT en una pestaña independiente. Pega y envía la consulta para que ChatGPT busque fuentes de Internet. No requiere clave de API, no ejecuta consultas automáticas y no importa ni valida respuestas. Se incluyen fabricante/modelo, código y una descripción genérica reconocida, nunca los logs completos, datos de pacientes, número de serie, fotografías o manuales. Revisa el texto antes de compartir. Contrasta siempre las fuentes con el procedimiento del fabricante. A1 con el texto explícito de recepción de código de Linux sigue sin gravedad confirmada, pero explica ese significado.

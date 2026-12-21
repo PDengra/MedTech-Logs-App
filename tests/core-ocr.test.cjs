@@ -126,3 +126,38 @@ test('conflicting classifications do not offer automatic manual procedures',()=>
  const groups=vm.runInContext('repairGroups',context)(d,{code:'X10',rule:{severity:'error',conflicting:true}});
  assert.equal(groups.length,0);
 });
+
+test('A1 explains the Linux event without promoting it to an error or information',()=>{
+ const d={...manual,docs:[]};
+ const result=vm.runInContext('withManual',context)(analyze('TYPE: A1 | Code received from the linux operating system\nTYPE: M99 | MCU Communication Failure\nTYPE: C09 | Helmet Connected'),d);
+ assert.deepEqual(result.results.map(x=>[x.code,x.rule.severity]),[['M99','error'],['A1','unknown'],['C09','info']]);
+ assert.match(result.results.find(x=>x.code==='A1').rule.title,/sistema operativo Linux/);
+});
+test('AI prompt contains only model, code and safe recognized event description',()=>{
+ const d={...manual,maker:'Synthetic manufacturer',model:'Demo model',serial:'PRIVATE_SERIAL',docs:[{name:'PRIVATE_MANUAL',pages:['PRIVATE_CONTENT']}]};
+ const x=analyze('TYPE: A1 | Code received from the linux operating system PRIVATE_PATIENT_ID').results[0];
+ const prompt=vm.runInContext('aiConsultationPrompt',context)(d,x);
+ assert.match(prompt,/Fabricante: Synthetic manufacturer/);
+ assert.match(prompt,/Modelo: Demo model/);
+ assert.match(prompt,/Código de evento: A1/);
+ assert.match(prompt,/Code received from the Linux operating system/);
+ assert.match(prompt,/Fuentes consultadas/);
+ assert.doesNotMatch(prompt,/PRIVATE/);
+});
+test('external consultation is included when documentation is insufficient, not for confirmed info',()=>{
+ const eligible=vm.runInContext('needsAIConsultation',context);
+ assert.equal(eligible(manual,{code:'A1',rule:{severity:'unknown'}}),true);
+ assert.equal(eligible({...manual,docs:[]},{code:'M99',rule:{severity:'error'}}),true);
+ assert.equal(eligible(manual,{code:'C09',rule:{severity:'info'}}),false);
+ const d={...manual,rules:{X10:{severity:'error',steps:['Approved step']}}};
+ assert.equal(eligible(d,{code:'X10',rule:d.rules.X10}),false);
+});
+test('external handoff is an explicit action with escaped prompt and no query-string log data',()=>{
+ const d={...manual,model:'<script>test</script>'};
+ const html=vm.runInContext('aiConsultation',context)(d,{code:'A1',rule:{severity:'unknown'},examples:[]});
+ assert.match(html,/Copiar consulta y abrir ChatGPT/);
+ assert.match(html,/href="https:\/\/chatgpt\.com\/" target="_blank" rel="noopener noreferrer"/);
+ assert.match(html,/&lt;script&gt;test&lt;\/script&gt;/);
+ assert.doesNotMatch(html,/<script>/);
+ assert.doesNotMatch(html,/chatgpt\.com\/\?q=/);
+});
