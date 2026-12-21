@@ -56,8 +56,10 @@ function analyze(sources,device){
    }
    const column=header?cells(clean,header.sep)[header.index]:'';
    if(column)add(column,true);
-   for(const m of clean.matchAll(/\b(event\s*code|error\s*code|fault\s*code|alarm\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[#\w.:/+\-]{1,40})(?![#\w.:/+\-])/gi))add(m[2],true);
-   if(!codes.size){
+   const eventRow=clean.match(/^\s*(?:(?:\d{1,2}[-/. ](?:[A-Za-z]{3,9}|\d{1,2})[-/. ]\d{2,4})[, ]*|\d{4}-\d{2}-\d{2}[T ]*)?(?:\d{1,2}:\d{2}(?::\d{2})?\s*)?([A-Z]{1,4}\s?\d{1,5})\s+(?=[A-Za-z])/i);
+   if(!header&&eventRow)add(eventRow[1],true);
+   if(!header&&!eventRow)for(const m of clean.matchAll(/\b(event\s*code|error\s*code|fault\s*code|alarm\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[#\w.:/+\-]{1,40})(?![#\w.:/+\-])/gi)){if(/^(?:type|tipo)$/i.test(m[1])&&/\b(?:helmet|casco|coil|bobina|sensor|device|module|módulo)\b/i.test(clean.slice(0,m.index)))continue;add(m[2],true);}
+   if(!codes.size&&!header&&!/\b(?:helmet|casco|coil|bobina|sensor|device|module|módulo)\b.*\b(?:type|tipo)\s*[:=]/i.test(clean)){
     for(const m of clean.matchAll(/(?:^|[\s|,;:])([A-Z]\s+\d{2,4})(?![\w.-])/gi)){
      if(Object.hasOwn(rules,m[1].toUpperCase().replace(/\s/g,'')))add(m[1]);
     }
