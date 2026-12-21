@@ -68,3 +68,8 @@
 .translation-fallback .ai-actions{align-items:stretch}
 @media(max-width:520px){.translation-fallback .ai-actions>*{width:100%;justify-content:center}.translate-local{width:100%}}
 @media print{.translation-fallback{display:none!important}}
+
+/* Automatic translation is limited to the opened fault card. */
+.repair-auto-note{font-size:.85rem;color:var(--muted);margin:10px 0}
+.translation-stop[hidden]{display:none!important}
+.repair-step[data-translated=yes] .repair-step-value{color:var(--text)}

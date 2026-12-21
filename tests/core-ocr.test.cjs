@@ -192,3 +192,32 @@ test('manual extract translation button no longer depends on browser API',()=>{
  assert.match(html,/Traducir el extracto al español/);
  assert.match(html,/Ver texto original/);
 });
+
+test('automatic repair translation is attached only to untranslated manual steps',()=>{
+ const d={...manual,docs:[{name:'synthetic-guide.txt',pages:['Table 7: Code Description Root Cause X10 Sensor Mismatch. Telephone Instructions 1. Consult the approved checklist. 2. Record the error code.']}]};
+ const html=vm.runInContext('repairGuidance',context)(d,{code:'X10',rule:{severity:'error'}});
+ assert.match(html,/data-auto-translate="true"/);
+ assert.match(html,/data-translated="no"/);
+ assert.match(html,/data-translated="yes"/);
+ assert.match(html,/repair-step-source" lang="en">Consult the approved checklist/);
+ assert.match(html,/Cancelar traducción/);
+ assert.match(html,/130–150 MB/);
+});
+test('translation guard preserves numbers and explicit negations and conditions',()=>{
+ const safe=vm.runInContext('repairTranslationSafe',context);
+ assert.equal(safe('Check 12.5 V.','Compruebe 12,5 V.'),true);
+ assert.equal(safe('Check 12 V.','Compruebe 24 V.'),false);
+ assert.equal(safe('Do not remove the cover.','Retire la cubierta.'),false);
+ assert.equal(safe('Do not remove the cover.','No retire la cubierta.'),true);
+ assert.equal(safe('If the fault persists, contact support.','Contacte con soporte.'),false);
+ assert.equal(safe('If the fault persists, contact support.','Si persiste el fallo, contacte con soporte.'),true);
+});
+test('repair worker uses pinned public model, CPU WASM and on-device pipeline',()=>{
+ const worker=fs.readFileSync(require('node:path').join(__dirname,'..','translation-worker.js'),'utf8');
+ assert.match(worker,/Xenova\/opus-mt-en-es/);
+ assert.match(worker,/revision:REVISION,device:'wasm',dtype:'q8'/);
+ assert.match(worker,/wasm.numThreads=1/);
+ assert.match(worker,/await pipe\(steps\[i\]/);
+ assert.match(worker,/max_new_tokens:512/);
+ assert.doesNotMatch(worker,/api\.openai\.com|inference\.huggingface\.co/);
+});
