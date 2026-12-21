@@ -150,7 +150,8 @@ function isVisualCode(value){
  return /^(?:#{2}|#?[A-Z0-9][A-Z0-9_.:/+#-]{0,39})$/i.test(value);
 }
 function readColumn(text){
- return text.toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(isVisualCode).map(c=>'TYPE: '+c).join('\n');
+ const headers=new Set(['TYPE','TIPO','CODE','CODIGO','CÓDIGO','ERROR','FAULT','ALARM','STATUS','ESTADO','DESCRIPTION','DESCRIPCION','MESSAGE','MENSAJE']);
+ return text.toUpperCase().split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!headers.has(x)).map(x=>x.replace(/^([A-Z]{1,4})[ \t]+(?=\d)/,'$1')).filter(x=>isVisualCode(x)&&!headers.has(x)).map(c=>'TYPE: '+c).join('\n');
 }
 function documented(d,code){
  return Object.hasOwn(d.rules,code)||manualEvidence(d,{code}).length>0;
@@ -239,7 +240,7 @@ function byDescription(column,first,region,box,zoom,d,changes){
   const found=[];
   for(const code of options){
    for(const hit of manualEvidence(d,{code})){
-    const parts=hit.text.split(new RegExp('(?:^|[^a-z0-9])'+code+'(?![a-z0-9])','i'));
+    const parts=hit.text.split(new RegExp('(?:^|[^a-z0-9_.:/+#-])'+literalCode(code)+'(?![a-z0-9_.:/+#-])','i'));
     if(parts.length!==2||!/(?:root\s+cause|displayed\s+message|malfunction)/i.test(parts[0]))continue;
     const title=parts[1].trim().replace(/ Note:/i,'•').split(/[\uE000-\uF8FF•■▪:|\n]/)[0].trim();
     const tokens=title.toLowerCase().split(/\s+/);
