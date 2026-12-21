@@ -11,17 +11,18 @@ $('device').onchange=()=>{activate();save().catch(err=>status(err.message))};
 $('toRules').onclick=()=>{tab('settings');$('rulesFile').scrollIntoView({block:'center'})};
 $('toManual').onclick=()=>{if(!state||!device())return;$('libdevice').value=v('device');library();tab('library');$('manual').closest('details').open=true;$('manual').scrollIntoView({block:'center'})};
 function library(){coverage();const d=device(true);if(!d)return;$('libraryinfo').innerHTML=`<div class="panel">${Object.keys(d.rules).length} fichas · ${d.docs.length} manuales · ${d.samples.length} muestras · ${d.cases.length} reparaciones</div>`+d.docs.map(x=>`<p>${e(x.name)} · ${x.pages.length} páginas/fragmentos <button data-doc="${e(x.id)}">Abrir original</button></p>`).join('')+Object.entries(d.rules).map(([k,r])=>`<small>${e(k)} — ${e(r.title)}</small>`).join('');}function history(){$('historylist').innerHTML=state.history.map((r,i)=>`<article><strong>${e(r.label)}</strong><small>${e(r.date)} · ${e(r.serial||'Sin serie')}</small><p>${e(r.status)}</p><button data-report="${i}">Abrir</button> <button data-delete="${i}">Eliminar</button></article>`).join('')||'<p>Sin análisis guardados.</p>'}function tab(t){document.querySelectorAll('main>section').forEach(x=>x.hidden=x.id!==t);document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===t))}document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));$('libdevice').onchange=library;function action(k,fn){$(k).onclick=async()=>{if(!state)return;$(k).disabled=true;status('Procesando en el teléfono…');try{await fn();status('Operación completada.')}catch(err){status('Error: '+err.message)}finally{$(k).disabled=false}}}function required(s){if(!s.trim())throw Error('Completa los campos necesarios');return s.trim()}function download(name,data,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}async function gunzip(b){if(!globalThis.DecompressionStream)throw Error('Este navegador no admite GZ; actualízalo o descomprime el archivo.');const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();let parts=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>64*1024*1024){await reader.cancel();throw Error('GZ demasiado grande')}parts.push(value)}return new Blob(parts).text()}async function unpack(name,b){if(b.byteLength>64*1024*1024)throw Error('Límite de archivo: 64 MB');if(/\.zip$/i.test(name)){const z=await JSZip.loadAsync(b);let out=[],size=0;for(const f of Object.values(z.files)){if(f.dir||!/(?:\.log(?:\.\d+)?|\.txt|\.csv)(?:\.gz)?$/i.test(f.name))continue;if((f._data?.uncompressedSize||0)>64*1024*1024)throw Error('Entrada demasiado grande');const a=await f.async('uint8array');const t=/\.gz$/i.test(f.name)?await gunzip(a):new TextDecoder().decode(a);size+=t.length;if(size>64*1024*1024)throw Error('ZIP supera límite de texto');out.push({name:f.name,text:t})}return out}return [{name,text:/\.gz$/i.test(name)?await gunzip(b):new TextDecoder().decode(b)}]}
-function refs(d,q){if(!q.trim())return [];const re=new RegExp('(^|[^\\w])'+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[^\\w])','i'),out=[];for(const doc of d.docs)for(let i=0;i<doc.pages.length;i++){const t=doc.pages[i],m=re.exec(t);if(m)out.push({name:doc.name,page:i+1,text:t.slice(Math.max(0,m.index-240),m.index+1100)})}return out.slice(0,12)}function manualEvidence(d,x){
+function refs(d,q){if(!q.trim())return [];const re=new RegExp('(^|[^\\w])'+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[^\\w])','i'),out=[];for(const doc of d.docs)for(let i=0;i<doc.pages.length;i++){const t=doc.pages[i],m=re.exec(t);if(m)out.push({name:doc.name,page:i+1,text:t.slice(Math.max(0,m.index-240),m.index+1100)})}return out.slice(0,12)}function literalCode(code){return Array.from(String(code),c=>/[a-z0-9]/i.test(c)?c:'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')).join('')}
+function manualEvidence(d,x){
  const code=String(x.code||'').toUpperCase();
- if(!/^[A-Z]{1,3}[0-9]{1,5}$/.test(code))return [];
+ if(!isVisualCode(code))return [];
  const matches=[];
  for(const doc of d.docs||[])for(let i=0;i<(doc.pages||[]).length;i++){
   const page=String(doc.pages[i]||'');if(!page)continue;
-  const re=new RegExp('(^|[^A-Za-z0-9])'+code+'(?=[^A-Za-z0-9]|$)','gi');let m;
+  const re=new RegExp('(^|[^A-Za-z0-9_.:/+#-])'+literalCode(code)+'(?=[^A-Za-z0-9_.:/+#-]|$)','gi');let m;
   while((m=re.exec(page))!==null){
    const at=m.index+m[1].length;
    const near=page.slice(Math.max(0,at-150),Math.min(page.length,at+500));
-   if(!/(?:error|warning|fault|message|cause|solution|troubleshoot|description|table|notification|code|issue|mcu|temperature|communication|sensor|stimulator)/i.test(near))continue;
+   if(!/(?:error|warning|fault|message|cause|solution|troubleshoot|description|table|notification|code|issue|mcu|temperature|communication|sensor|stimulator|fallo|alarma|aviso|código|causa|solución|descripción|tabla|avería)/i.test(near))continue;
    matches.push({name:doc.name,page:i+1,...manualFragment(page,at,code)});
    if(matches.length>=4)return matches;
    re.lastIndex=at+code.length;
@@ -146,7 +147,7 @@ function typeBox(data,w,h){
  return [left,top,Math.min(w-left,Math.round(size*1.7)),h-top];
 }
 function isVisualCode(value){
- return /^(?:#{2}|[A-Z0-9][A-Z0-9_.:/+#-]{0,39})$/i.test(value);
+ return /^(?:#{2}|#?[A-Z0-9][A-Z0-9_.:/+#-]{0,39})$/i.test(value);
 }
 function readColumn(text){
  return text.toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(isVisualCode).map(c=>'TYPE: '+c).join('\n');
@@ -434,7 +435,7 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
  }catch(err){changes.push('Lectura adicional incompleta: '+(err?.message||'error OCR'));}
  
  if(!full)[full,alt]=[alt,full];
- if(/\d/.test(column)){
+ if(column){
   return {text:full||column,other:[...new Set([column,alt].filter(t=>t&&t!==full))].join('\n\n'),changes};
  }
  return {text:full,other:alt,changes};
@@ -448,7 +449,7 @@ function documentRule(d,x){
  const hits=manualEvidence(d,x);
  if(!hits.length)return null;
  const rows=hits.map(hit=>{
-  const match=new RegExp('(?:^|[^A-Z0-9])'+x.code+'(?![A-Z0-9])','i').exec(hit.text);
+  const match=new RegExp('(?:^|[^A-Z0-9_.:/+#-])'+literalCode(x.code)+'(?![A-Z0-9_.:/+#-])','i').exec(hit.text);
   if(!match)return null;
   const before=hit.text.slice(0,match.index);
   if(!/(?:displayed\s+message|root\s+cause|mensaje\s+mostrado|causa\s+raíz)/i.test(before))return null;
