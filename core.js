@@ -38,7 +38,7 @@ function analyze(sources,device){
    const sample={name,number,line:line.slice(0,1200)};
    if(preview.length<8)preview.push(sample);
    const clean=line.normalize('NFKC').replace(/[–—]/g,'-');
-   if(!header&&number<=20&&/\b(?:code|type|tipo|c[oó]digo)\b/i.test(clean)){
+   if(!header&&number<=20&&/\b(?:code|type|tipo|c[oó]digo|error|fault|alarm)\b/i.test(clean)){
     for(const sep of [';','\t','|',',']){
      if(!clean.includes(sep))continue;
      const row=cells(clean,sep),index=row.findIndex(c=>field.test(c));
