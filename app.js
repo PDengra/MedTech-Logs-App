@@ -398,22 +398,35 @@ async function isolatedCV(canvas){
   w.postMessage({bitmap},[bitmap]);
  });
 }
+function spatialEvents(data){
+ const words=ocrWords(data).filter(w=>w.bbox&&w.text.trim());
+ const mid=w=>(w.bbox.y0+w.bbox.y1)/2;
+ const label=words.find(w=>/^(TYPE|TIPO|CODE|CODIGO|CÓDIGO)$/i.test(w.text.trim())&&words.some(q=>/^(DESCRIPTION|DESCRIPCIÓN|MESSAGE|MENSAJE)$/i.test(q.text.trim())&&q.bbox.x0>w.bbox.x1&&Math.abs(mid(q)-mid(w))<Math.max(12,w.bbox.y1-w.bbox.y0)));
+ if(!label)return '';
+ const desc=words.find(q=>/^(DESCRIPTION|DESCRIPCIÓN|MESSAGE|MENSAJE)$/i.test(q.text.trim())&&q.bbox.x0>label.bbox.x1&&Math.abs(mid(q)-mid(label))<Math.max(12,label.bbox.y1-label.bbox.y0));
+ const width=label.bbox.x1-label.bbox.x0,left=label.bbox.x0-width*.65,right=desc.bbox.x0-width*.2;
+ const rows=words.filter(w=>w.bbox.y0>label.bbox.y1&&w.bbox.x0>=left&&w.bbox.x1<=right&&isVisualCode(w.text.trim())&&/\d/.test(w.text)&&/[A-Z]/i.test(w.text)).sort((a,b)=>mid(a)-mid(b));
+ return rows.map(w=>'TYPE: '+w.text.trim().toUpperCase()).join('\n');
+}
 async function scanScreen(worker,img,d){
  const c=document.createElement('canvas'),scale=Math.min(1,1400/Math.max(img.width,img.height));
  c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
  await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
- const result=(await worker.recognize(c,{}, {text:true})).data;
+ const result=(await worker.recognize(c,{}, {text:true,tsv:true,blocks:true})).data;
+ let structured=spatialEvents(result);
  let text=result.text.trim(),confidence=Number(result.confidence)||0,other='',changes=[];
  $('photostatus').textContent='Lectura inicial lista. Mejorando imagen en segundo plano…';
  try{
  const bitmap=await isolatedCV(c);
  try{c.getContext('2d').drawImage(bitmap,0,0);}finally{bitmap.close();}
- const extra=(await worker.recognize(c,{}, {text:true})).data;
+ const extra=(await worker.recognize(c,{}, {text:true,tsv:true,blocks:true})).data;
+ if(!structured)structured=spatialEvents(extra);
  const candidate=extra.text.trim(),score=Number(extra.confidence)||0;
  if(candidate&&(!text||(score>confidence+5&&candidate.length>=text.length*.75))){other=text;text=candidate;confidence=score;}else if(candidate!==text)other=candidate;
  changes.push('OpenCV completado');
  }catch(e){changes.push('Se conserva lectura inicial: '+e.message);}
+ if(structured){other=[text,other].filter(Boolean).join('\n\n');text=structured;changes.push('Códigos extraídos de la columna visual; texto completo en alternativas');}
  return {text,other,confidence,changes};
 }
 function sameModel(a,b){
