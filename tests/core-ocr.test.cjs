@@ -16,3 +16,7 @@ test('ordinary status is not a code',()=>assert.equal(analyze('TYPE: INFO').resu
 test('repeated codes retain counts',()=>assert.equal(analyze('TYPE: E-105\nTYPE: E-105').results[0].count,2));
 test('unknown warning remains visible',()=>assert.equal(analyze('Critical failure').unknown,1));
 test('empty input',()=>assert.equal(analyze('').lines,0));
+
+test('helmet metadata is not an event code',()=>assert.deepEqual(analyze('C10 Sensor Mismatch\nC10 Sensor Mismatch\nC09 Helmet Connected: type: H1, ID: HEL280224027').results.map(x=>[x.code,x.count]),[['C10',2],['C09',1]]));
+test('description type cannot override table code',()=>assert.deepEqual(analyze('TYPE;DESCRIPTION\nC09;Helmet Connected: type: H1').results.map(x=>x.code),['C09']));
+test('standalone helmet metadata is not a code',()=>assert.equal(analyze('Helmet Connected: type: H1').results.length,0));
