@@ -45,3 +45,13 @@ for(const [row,expected] of [['High Coil Temperature • only popup appears','wa
  assert.equal(result.results[0].rule.severity,expected);
  assert.equal(result.results[0].rule.documentary,true);
 }
+const voting=vm.runInContext('agreeColumn',ctx);
+const original='TYPE: ##\nTYPE: Z32\nTYPE: Y01',alternative=original.replace('Z32','Z92');
+const local={rules:{Z92:{title:'Ejemplo'}},docs:[]},changes=[];
+assert.equal(voting(original,[alternative,alternative],local,changes),alternative);
+assert.equal(changes.length,1);
+assert.equal(voting(original,[alternative,original],local,[]),original);
+assert.equal(voting(original,[alternative,alternative],{rules:{},docs:[]},[]),original);
+assert.equal(voting(original,[alternative,alternative],{rules:{Z32:{},Z92:{}},docs:[]},[]),original);
+assert.equal(voting(original,[alternative,'TYPE: Z92'],local,[]),original);
+assert.equal(vm.runInContext("documentRule({docs:[{name:'mock',pages:['Code Root Cause Z92 Power Loss']}]},{code:'Z92'}).title",ctx),'Pérdida de alimentación eléctrica');

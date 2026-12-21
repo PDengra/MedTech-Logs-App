@@ -5,7 +5,7 @@
 }
 function activate(){
  state.active=v('device');$('libdevice').value=state.active;library();
- $('result').replaceChildren();report=null;
+ $('codeReview').replaceChildren();$('result').replaceChildren();report=null;
 }
 $('device').onchange=()=>{activate();save().catch(err=>status(err.message))};
 $('toRules').onclick=()=>{tab('settings');$('rulesFile').scrollIntoView({block:'center'})};
@@ -40,7 +40,7 @@ function review(r){
  return '<div class="panel">'+(!r.lines?'No hay líneas de texto. Comprueba el archivo seleccionado.':'Se ha leído el texto, pero no se ha podido asignar un código. Esto no descarta incidencias. Revisa las líneas originales, el equipo seleccionado y las fichas locales. Si usaste una foto, corrige el texto en el cuadro de análisis.')+
  (r.preview?.length?'<details open><summary>Primeras líneas leídas</summary>'+r.preview.map(excerpt).join('')+'</details>':'')+'</div>';
 }
-function cleanScreen(data,w,h){
+function cleanScreen(data,w,h,threshold=32){
  const stride=w+1, integral=new Uint32Array(stride*(h+1));
  for(let y=0;y<h;y++){
   let sum=0;
@@ -56,7 +56,7 @@ function cleanScreen(data,w,h){
  }
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const k=4*(y*w+x);
-  data[k]=data[k+1]=data[k+2]=mean(x,y,1)<mean(x,y,15)-32?0:255;
+  data[k]=data[k+1]=data[k+2]=mean(x,y,1)<mean(x,y,15)-threshold?0:255;
  }
 }
 function typeBox(data,w,h){
@@ -71,6 +71,60 @@ function typeBox(data,w,h){
 function readColumn(text){
  return text.toUpperCase().split(/\r?\n/).map(x=>x.replace(/\s/g,'')).filter(x=>/^(?:##|[A-Z]{1,3}\d{1,5})$/.test(x)).map(c=>'TYPE: '+c).join('\n');
 }
+function documented(d,code){
+ return Object.hasOwn(d.rules,code)||manualEvidence(d,{code}).length>0;
+}
+function digitOptions(code){
+ const out=[];
+ if(!/^[A-Z]{1,3}\d{2,4}$/.test(code))return out;
+ for(let i=1;i<code.length;i++){
+  const other=({'3':'9','9':'3','8':'6','6':'8','5':'6','0':'8'})[code[i]];
+  if(other)out.push(code.slice(0,i)+other+code.slice(i+1));
+ }
+ return out;
+}
+function agreeColumn(initial,attempts,d,changes){
+ const rows=initial.split('\n'),others=attempts.map(t=>t.split('\n')).filter(lines=>lines.length===rows.length);
+ if(others.length<2)return initial;
+ return rows.map((row,i)=>{
+  const raw=row.slice(6);
+  if(!digitOptions(raw).length||documented(d,raw))return row;
+  const code=others[0][i].slice(6);
+  if(!digitOptions(raw).includes(code)||!others.every(lines=>lines[i]==='TYPE: '+code)||!documented(d,code))return row;
+  changes.push(raw+' → '+code);
+  return 'TYPE: '+code;
+ }).join('\n');
+}
+function offerReview(input,d){
+ const area=$('codeReview');
+ area.replaceChildren();
+ const seen=new Set(),lines=input.split('\n');
+ for(const [index,line] of lines.entries()){
+  const m=/^\s*(?:TYPE\s*:\s*)?([A-Z]{1,3}\d{2,4})\s*$/i.exec(line);
+  if(!m||seen.size>=30)continue;
+  const raw=m[1].toUpperCase();
+  if(seen.has(raw)||!digitOptions(raw).length)continue;
+  seen.add(raw);
+  if(documented(d,raw))continue;
+  for(const code of digitOptions(raw)){
+   if(!documented(d,code))continue;
+   const rule=d.rules[code]||documentRule(d,{code});
+   const btn=document.createElement('button');
+   btn.type='button';
+   btn.textContent='Línea '+(index+1)+' · ¿Es '+code+' en vez de '+raw+'? '+rule.title+' · Confirmar y analizar';
+   btn.onclick=()=>{
+    if(input!==v('logText')||device()!==d||ocrBusy)return;
+    const updated=lines.slice();
+    updated[index]=line.replace(m[1],code);
+    $('logText').value=updated.join('\n');
+    area.replaceChildren();
+    $('run').click();
+   };
+   area.append(btn);
+  }
+ }
+}
+$('logText').oninput=()=>{$('codeReview').replaceChildren();$('result').replaceChildren();report=null};
 async function scanScreen(worker,img,d){
  const scale=Math.min(1,2100/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');
@@ -82,6 +136,7 @@ async function scanScreen(worker,img,d){
  ctx.putImageData(pixels,0,0);
  await worker.setParameters({tessedit_pageseg_mode:'6'});
  const first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
+ const changes=[];
  let full=first.text.trim(),alt='',column='';
  try{
   const box=typeBox(first,w,h);
@@ -91,6 +146,22 @@ async function scanScreen(worker,img,d){
    crop.getContext('2d').drawImage(canvas,...box,0,0,crop.width,crop.height);
    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#'});
    column=readColumn((await worker.recognize(crop)).data.text);
+   const uncertain=column.split('\n').some(row=>digitOptions(row.slice(6)).length&&!documented(d,row.slice(6)));
+   if(uncertain){
+    const attempts=[];
+    for(const threshold of [22,42]){
+     ctx.drawImage(img,0,0,w,h);
+     const [left,top,cw,ch]=box;
+     const part=ctx.getImageData(left,top,cw,ch);
+     cleanScreen(part.data,cw,ch,threshold);
+     ctx.putImageData(part,left,top);
+     const factor=Math.min(2.5,3600/ch);
+     crop.width=Math.round(cw*factor);crop.height=Math.round(ch*factor);
+     crop.getContext('2d').drawImage(canvas,...box,0,0,crop.width,crop.height);
+     attempts.push(readColumn((await worker.recognize(crop)).data.text));
+    }
+    column=agreeColumn(column,attempts,d,changes);
+   }
   }
   if(!/\d/.test(column)){
    await worker.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'});
@@ -101,7 +172,7 @@ async function scanScreen(worker,img,d){
  const score=text=>Core.analyze([{name:'OCR',text}],d).results.filter(x=>Object.hasOwn(d.rules,x.code)||manualEvidence(d,x).length).length;
  if(!full||score(alt)>score(full))[full,alt]=[alt,full];
  if(/\d/.test(column)){
-  if(score(column)>=score(full))return {text:column,other:full};
+  if(score(column)>=score(full))return {text:column,other:full,changes};
   alt=column;
  }
  return {text:full,other:alt};
@@ -127,6 +198,7 @@ function documentRule(d,x){
  if(rows.length!==1)return base;
  const {hit,row}=rows[0];
  base.source=source(hit);
+ if(/^power\s+loss\b/i.test(row))return {...base,severity:'warning',title:'Pérdida de alimentación eléctrica',cause:'El registro indica una interrupción de alimentación. El código por sí solo no permite determinar su origen.'};
  const high=/^high\s+coil\s+temperature\b/i.test(row);
  const title=row.split(/[\uE000-\uF8FF•■▪]/)[0].trim();
  if(high)base.title='Temperatura elevada de la bobina';
@@ -172,7 +244,7 @@ function manualSummary(r,d){
  return lead+'<section class="panel"><h3>Consulta del manual local</h3>'+(hits||'<p>Sin coincidencias verificables. Revisa el texto OCR y el modelo.</p>')+'<small>Contrasta cada referencia con la página original. Abre cada código para ver los extractos disponibles.</small></section>';
 }
 function render(r){const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=manualSummary(r,d)+`<article><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p><p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card"><details class="log-details" ${x.rule.documentary&&r.results.length<=5?"open":""}><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':['error','warning'].includes(String(x.rule.severity).toLowerCase())?`<h3>Guía técnica · comprobaciones</h3>${(x.rule.steps||[]).map(s=>`<p class="tech-step">${e(s)}</p>`).join('')}`:x.rule.severity!=='info'?'<p>Sin validar. Revisar la documentación del equipo.</p>':'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>'}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto del manual · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
-action('run',async()=>{$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length)throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');const d=device();const result=withManual(Core.analyze(sources,d),d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model,serial:v('serial')})});$('demo').onclick=()=>{
+action('run',async()=>{$('codeReview').replaceChildren();$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length)throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');const d=device();const result=withManual(Core.analyze(sources,d),d);offerReview(v('logText'),d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model,serial:v('serial')})});$('demo').onclick=()=>{
  const demo={id:'demo-synthetic',maker:'Simulación',model:'Banco virtual',rules:{
  DEMO01:{title:'Aviso ficticio de prueba',severity:'warning',cause:'Evento sintético para probar la aplicación.',steps:['Revisar el registro de ejemplo.'],source:'Demostración ficticia'}
  }};
@@ -209,7 +281,7 @@ $('device').value=target.id;activate();$('manual').value='';if(!pages.some(p=>p.
 async function recognizePhoto(append=false){
  if(ocrBusy||!state)return;
  if(!selectedPhoto){status('Selecciona o captura una fotografía');return;}
- $('result').replaceChildren();report=null;ocrBusy=true;
+ $('codeReview').replaceChildren();$('result').replaceChildren();report=null;ocrBusy=true;
  $('second').hidden=true;$('alternative').value='';
 
  for(const k of ['ocr','clearphoto','run','demo','camera','photo'])$(k).disabled=true;
@@ -229,8 +301,9 @@ async function recognizePhoto(append=false){
  $('logText').value=append&&v('logText').trim()?v('logText').trim()+'\n'+t:t;
  const d=device(),input=v('logText');
  const analysis=withManual(Core.analyze([{name:'Texto de las capturas',text:input}],d),d);
+ offerReview(input,d);
  render({...analysis,photo:true,suggestions:Core.candidates(input,d.rules),serial:v('serial'),label:d.maker+' '+d.model});
- $('photostatus').textContent='Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
+ $('photostatus').textContent=(scan.changes?.length?'Lecturas revisadas por coincidencia de dos pasadas y referencia local: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
  status('OCR completado · revisa el informe provisional');
  }catch(err){$('photostatus').textContent='Error OCR: '+err.message;status($('photostatus').textContent)}
  finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo','camera','photo']){const el=$(k);if(el)el.disabled=false}}
@@ -241,6 +314,6 @@ function selectPhoto(input){const f=input.files[0];if(!f)return;selectedPhoto=f;
 $('camera').onchange=()=>selectPhoto($('camera'));
 $('photo').onchange=()=>selectPhoto($('photo'));
 $('ocr').onclick=()=>{if(v('logText').trim()&&!confirm('¿Reemplazar el texto actual por el OCR de la última imagen?'))return;recognizePhoto(false)};
-$('clearphoto').onclick=()=>{if(!confirm('¿Limpiar las capturas y el texto de análisis actual?'))return;$('result').replaceChildren();report=null;selectedPhoto=null;$('second').hidden=true;$('alternative').value='';if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;$('preview').removeAttribute('src');$('preview').hidden=true;$('preview').style.display='none';$('logText').value='';$('photostatus').textContent='Listo para fotografiar.'};
+$('clearphoto').onclick=()=>{if(!confirm('¿Limpiar las capturas y el texto de análisis actual?'))return;$('codeReview').replaceChildren();$('result').replaceChildren();report=null;selectedPhoto=null;$('second').hidden=true;$('alternative').value='';if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;$('preview').removeAttribute('src');$('preview').hidden=true;$('preview').style.display='none';$('logText').value='';$('photostatus').textContent='Listo para fotografiar.'};
 action('persist',async()=>{alert(await navigator.storage?.persist?.()?'Persistencia concedida':'No concedida. Exporta copias de seguridad regularmente.')});action('backup',async()=>download('medtech-copia.json',JSON.stringify(state)));action('restore',async()=>{const f=$('restorefile').files[0];if(!f)throw Error('Selecciona copia');const s=JSON.parse(await f.text());if(!Array.isArray(s.devices)||!s.devices.length||!Array.isArray(s.history)||!s.glossary||!s.devices.every(d=>typeof d.id==='string'&&d.rules&&Array.isArray(d.docs)&&Array.isArray(d.cases)&&Array.isArray(d.samples)))throw Error('Copia incompatible');if(confirm('¿Reemplazar todos los datos locales?')){state=s;await save();refresh()}});action('addterm',async()=>{state.glossary[required(v('term'))]=required(v('translation'));await save()});$('theme').value=localStorage.getItem('theme')||'dark';document.documentElement.dataset.theme=v('theme');$('theme').onchange=()=>{document.documentElement.dataset.theme=v('theme');localStorage.setItem('theme',v('theme'))};function openManual(doc){if(!doc?.original)throw Error('El archivo original no está disponible. Vuelve a adjuntarlo.');const bytes=atob(doc.original.split(',')[1]||'');const arr=new Uint8Array(bytes.length);for(let i=0;i<bytes.length;i++)arr[i]=bytes.charCodeAt(i);const type=/\.pdf$/i.test(doc.name)?'application/pdf':'text/plain';const url=URL.createObjectURL(new Blob([arr],{type}));const link=document.createElement('a');link.href=url;link.download=doc.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);status('Manual abierto o descargado. En iPhone, consulta Descargas / Archivos.');}
 document.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b||!state)return;try{if(b.dataset.report!==undefined){render(state.history[Number(b.dataset.report)]);tab('analysis')}if(b.dataset.delete!==undefined&&confirm('¿Eliminar informe?')){state.history.splice(Number(b.dataset.delete),1);await save();history()}if(b.dataset.doc){openManual(device(true).docs.find(x=>x.id===b.dataset.doc))}if(b.dataset.openDoc){const d=state.devices.find(x=>x.id===b.dataset.deviceId);openManual(d?.docs.find(x=>x.id===b.dataset.openDoc))}if(b.dataset.useDevice){$('device').value=b.dataset.useDevice;activate();status('Equipo seleccionado: '+state.devices.find(x=>x.id===b.dataset.useDevice)?.model+'. Vuelve a analizar los logs para consultar sus manuales.')}if(b.dataset.manualSetup){tab('library');$('libdevice').value=b.dataset.manualSetup;library();$('manual').closest('details').open=true;$('manual').scrollIntoView({behavior:'smooth',block:'center'})}}catch(err){status(err.message)}});open().catch(err=>status('No se pudo iniciar: '+err.message));if('serviceWorker'in navigator&&isSecureContext)navigator.serviceWorker.register('./sw.js').catch(err=>status('Sin modo offline: '+err.message));tab('analysis');
