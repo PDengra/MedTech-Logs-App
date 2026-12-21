@@ -376,12 +376,6 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
  ctx.putImageData(pixels,0,0);
  await worker.setParameters({tessedit_pageseg_mode:'6'});
  const skew=alreadyRotated?0:estimateSkew(canvas);
- if(skew){
-  const rotated=rotateOcrSource(img,skew);
-  const corrected=await scanScreen(worker,rotated,d,true);
-  corrected.changes=[...(corrected.changes||[]),'Inclinación estimada: '+skew+'°'];
-  return corrected;
- }
  let first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
  ctx.drawImage(img,0,0,w,h);
  const original=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
@@ -390,6 +384,14 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
  ctx.putImageData(pixels,0,0);
  const changes=[];
  let full=first.text.trim(),alt=original.text.trim(),column='',aligned=false;
+ if(skew){
+  const rotated=rotateOcrSource(img,skew);
+  const corrected=(await worker.recognize(rotated)).data;
+  if(corrected.text.trim()&&quality(corrected)>quality(first)+5){
+   alt=[full,alt].filter(Boolean).join('\n\n');full=corrected.text.trim();
+   changes.push('Lectura con inclinación corregida: '+skew+'°');
+  }else if(corrected.text.trim()&&corrected.text.trim()!==full){alt=[alt,corrected.text.trim()].filter(Boolean).join('\n\n');}
+ }
  try{
   const box=typeBox(first,w,h);
   if(box){
@@ -553,13 +555,13 @@ async function recognizePhoto(append=false){
  let worker;
  try{
  if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(Error('No se pudo descargar OCR'));document.head.append(s)});
- worker=await Tesseract.createWorker('eng',1,{logger:m=>{$('photostatus').textContent='OCR: '+m.status+' '+Math.round((m.progress||0)*100)+'%';status($('photostatus').textContent)}});
+ worker=await Tesseract.createWorker(['eng','spa'],1,{logger:m=>{$('photostatus').textContent='OCR: '+m.status+' '+Math.round((m.progress||0)*100)+'%';status($('photostatus').textContent)}});
  const img=await createImageBitmap(selectedPhoto);
  let scan;
  try{scan=await scanScreen(worker,img,device())}finally{img.close?.()}
  const t=scan.text;
  if(scan.other&&scan.other!==t){
-  $('alternative').value=scan.other;$('second').hidden=false;$('second').open=false;
+  $('alternative').value=scan.other;$('second').hidden=false;$('second').open=!!scan.changes?.length;
  }
  if(!t)throw Error('No se reconoció texto nuevo. Repite la foto o pega el texto manualmente. El texto anterior no ha cambiado.');
  $('logText').value=append&&v('logText').trim()?v('logText').trim()+'\n'+t:t;
