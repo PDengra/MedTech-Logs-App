@@ -1,0 +1,13 @@
+# Datos locales y copias
+*.json
+!catalog.json
+!manifest.json
+*.log
+*.gz
+*.zip
+*.pdf
+*.csv
+*.txt
+private/
+data/
+.env
