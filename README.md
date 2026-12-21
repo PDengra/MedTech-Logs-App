@@ -1,4 +1,6 @@
-# MedTech Logs App · v4.6 beta
+# MedTech Logs App · v4.7 beta
+
+Cada código del informe muestra una tarjeta con un color y una etiqueta de gravedad: error (rojo), aviso (amarillo), información (verde) o sin clasificar (gris). Las referencias duplicadas de una misma tabla se agrupan; las clasificaciones automáticas se señalan como orientativas y no sustituyen la documentación validada.
 
 La captura fotográfica ahora localiza la tabla y lee cada celda de código por separado. Los identificadores de casco y los números de serie de la descripción no se convierten en códigos. Conserva el texto OCR completo como alternativa; cuando una fila no se puede leer con suficiente evidencia, muestra el recorte y las opciones para que el técnico confirme el código antes de analizarlo. No se envían fotografías ni manuales a un servicio de OCR: Tesseract.js se ejecuta en el navegador (la descarga inicial de dependencias requiere Internet). No es un diagnóstico clínico ni certifica una reparación.
 

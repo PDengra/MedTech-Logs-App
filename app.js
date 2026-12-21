@@ -15,7 +15,7 @@ function refs(d,q){if(!q.trim())return [];const re=new RegExp('(^|[^\\w])'+q.rep
 function manualEvidence(d,x){
  const code=String(x.code||'').toUpperCase();
  if(!isVisualCode(code))return [];
- const matches=[];
+ const matches=[],seen=new Set();
  for(const doc of d.docs||[])for(let i=0;i<(doc.pages||[]).length;i++){
   const page=String(doc.pages[i]||'');if(!page)continue;
   const re=new RegExp('(^|[^A-Za-z0-9_.:/+#-])'+literalCode(code)+'(?=[^A-Za-z0-9_.:/+#-]|$)','gi');let m;
@@ -23,7 +23,9 @@ function manualEvidence(d,x){
    const at=m.index+m[1].length;
    const near=page.slice(Math.max(0,at-150),Math.min(page.length,at+500));
    if(!/(?:error|warning|fault|message|cause|solution|troubleshoot|description|table|notification|code|issue|mcu|temperature|communication|sensor|stimulator|fallo|alarma|aviso|código|causa|solución|descripción|tabla|avería)/i.test(near))continue;
-   matches.push({name:doc.name,page:i+1,...manualFragment(page,at,code)});
+   const fragment=manualFragment(page,at,code);
+   const key=JSON.stringify([doc.name,i,fragment.table?'table:'+fragment.table:fragment.body.replace(/\s+/g,' ').trim().toUpperCase()]);
+   if(!seen.has(key)){seen.add(key);matches.push({name:doc.name,page:i+1,...fragment});}
    if(matches.length>=4)return matches;
    re.lastIndex=at+code.length;
   }
@@ -48,7 +50,13 @@ function spanishNotes(hit,x){
  const add=(label,value)=>notes.push([label,value]);
  const sections=body.split(/\b(telephone instructions?|site visit instructions?|IFU|soluci[oó]n)\b/i);
  const main=sections[0];
- if(/^DAM communication failure\b/i.test(main)){
+ if(/^sensor\s+mismatch\b/i.test(main)){
+  add('Incidencia','Discordancia entre los sensores del casco.');
+  if(/helmet sensors? (?:are )?mismatched/i.test(main))add('Descripción','El equipo informa de una discordancia entre los sensores del casco.');
+  if(/problem persists/i.test(main)&&/technical support/i.test(main))add('Si persiste','El texto indica ponerse en contacto con el soporte técnico del fabricante.');
+ }else if(/^helmet\s+connected\b/i.test(main)){
+  add('Evento','Conexión del casco. Este registro aislado no identifica una avería.');
+ }else if(/^DAM communication failure\b/i.test(main)){
   add('Incidencia','Fallo de comunicación con el módulo DAM.');
   if(/problem persists/i.test(main)&&/technical support/i.test(main))add('Si persiste','El manual indica contactar con el soporte técnico del fabricante.');
  }else if(/^power loss\b/i.test(main)){
@@ -491,6 +499,26 @@ function sameModel(a,b){
  const model=s=>norm(s).replace(/^model(?:o)?\s+(?=\d)/,'');
  return !!norm(a.maker)&&!!model(a.model)&&norm(a.maker)===norm(b.maker)&&model(a.model)===model(b.model);
 }
+function eventMeaning(text,documentary=false){
+ const row=String(text||'').replace(/^[•■▪\s]+/,'').replace(/\s+/g,' ').trim();
+ const known=(severity,title,cause)=>({severity,title,cause,steps:[]});
+ if(/^sensor\s+mismatch\b/i.test(row))return known('error','Discordancia entre sensores del casco','El registro indica una discordancia entre sensores. No identifica por sí solo el componente averiado.');
+ if(/^DAM\s+communication\s+failure\b/i.test(row))return known('error','Fallo de comunicación con el módulo DAM','El equipo registró un fallo de comunicación. El evento no identifica por sí solo el componente responsable.');
+ if(/^MCU\s+communication\s+failure\b/i.test(row))return known('error','Fallo de comunicación con la unidad de control (MCU)','El registro informa de un fallo de comunicación con la unidad de control; no confirma su origen.');
+ if(/^error\s+from\s+MCU\b/i.test(row))return known('error','Error comunicado por la unidad de control (MCU)','El registro informa de un error comunicado por la unidad de control; se necesita contexto para determinar su origen.');
+ if(/^power\s+loss\b/i.test(row))return known('warning','Pérdida de alimentación eléctrica','El registro indica una interrupción de alimentación. El código por sí solo no permite determinar su origen.');
+ if(/^helmet\s+connected\b/i.test(row))return known('info','Casco conectado','La descripción registra la conexión del casco. Este evento aislado no acredita el estado funcional del equipo.');
+ if(/^helmet\s+disconnected\b/i.test(row))return known('info','Casco desconectado','La descripción registra la desconexión del casco, sin determinar por sí sola si fue intencionada.');
+ if(/^boot\b/i.test(row))return known('info','Arranque del sistema','El registro informa del arranque del sistema, no demuestra por sí solo el estado del equipo.');
+ if(/^maximum\s+coil\s+temperature\b/i.test(row))return known('error','Temperatura máxima de la bobina','El evento indica que se ha alcanzado la temperatura máxima; no permite confirmar la causa.');
+ if(/^high\s+coil\s+temperature\b/i.test(row)){
+  const stop=/\btreatment (?:was |is )?stopped\b/i.test(row),notice=/\bonly (?:a )?pop[- ]?up appears\b/i.test(row),max=/\b(?:reached|breached) (?:the )?maximum\b/i.test(row);
+  if(stop&&!notice&&max)return known('error','Temperatura máxima de la bobina','El texto describe una parada por temperatura máxima. No identifica el componente responsable.');
+  if(notice&&!stop&&!max)return known('warning','Temperatura elevada de la bobina','El texto describe un aviso de temperatura elevada, sin confirmar una avería de refrigeración.');
+  if(!documentary&&!stop&&!max&&/high temperature threshold/i.test(row))return known('warning','Temperatura elevada de la bobina','El registro menciona el umbral de temperatura elevada; contrasta la clasificación con el manual.');
+ }
+ return null;
+}
 function documentRule(d,x){
  const hits=manualEvidence(d,x);
  if(!hits.length)return null;
@@ -498,46 +526,52 @@ function documentRule(d,x){
   const match=new RegExp('(?:^|[^A-Z0-9_.:/+#-])'+literalCode(x.code)+'(?![A-Z0-9_.:/+#-])','i').exec(hit.text);
   if(!match)return null;
   const before=hit.text.slice(0,match.index);
-  if(!/(?:displayed\s+message|root\s+cause|mensaje\s+mostrado|causa\s+raíz)/i.test(before))return null;
+  if(!/(?:displayed\s+message|root\s+cause|mensaje\s+mostrado|causa\s+raíz|malfunction\s+description)/i.test(before))return null;
   const row=hit.text.slice(match.index+match[0].length).trim().replace(/\s+/g,' ').split(/\b(?:IFU|Table\s+\d+|[A-Z]{1,3}\d{1,5})\b/)[0].slice(0,310);
-  return {hit,row};
+  return {hit,row,meaning:eventMeaning(row,true)};
  }).filter(Boolean);
  const source=h=>h.name+' · pág. '+h.page;
  const base={documentary:true,severity:'unknown',steps:[],title:'Referencia en el manual',cause:'Hay una referencia al código. Comprueba el contexto en el extracto antes de clasificarlo.',source:source(hits[0])};
- if(rows.length!==1)return base;
- const {hit,row}=rows[0];
- base.source=source(hit);
- if(/^DAM\s+communication\s+failure\b/i.test(row))return {...base,severity:'error',title:'Fallo de comunicación con el módulo DAM',cause:'El equipo registró un fallo de comunicación. Este evento por sí solo no identifica el componente responsable.'};
- if(/^power\s+loss\b/i.test(row))return {...base,severity:'warning',title:'Pérdida de alimentación eléctrica',cause:'El registro indica una interrupción de alimentación. El código por sí solo no permite determinar su origen.'};
- const high=/^high\s+coil\s+temperature\b/i.test(row);
- const title=row.split(/[\uE000-\uF8FF•■▪]/)[0].trim();
- if(high)base.title='Temperatura elevada de la bobina';
+ if(!rows.length)return base;
+ const meanings=rows.filter(v=>v.meaning);
+ if(meanings.length&&meanings.every(v=>v.meaning.severity===meanings[0].meaning.severity&&v.meaning.title===meanings[0].meaning.title)){
+  // Multiple copies or occurrences of the same table no longer suppress a valid classification.
+  return {...base,...meanings[0].meaning,source:source(meanings[0].hit)};
+ }
+ if(meanings.length>1)return {...base,conflicting:true,cause:'Hay referencias con clasificaciones distintas. Comprueba la documentación antes de asignar gravedad.'};
+ const title=rows[0].row.split(/[-•■▪]/)[0].trim();
+ if(/^high\s+coil\s+temperature\b/i.test(title))base.title='Temperatura elevada de la bobina';
  else if(title.length>2&&title.length<70)base.title=title;
- if(!high)return base;
- const stop=/\btreatment (?:was |is )?stopped\b/i.test(row);
- const notice=/\bonly (?:a )?pop[- ]?up appears\b/i.test(row);
- const max=/\breached (?:the )?maximum\b/i.test(row);
- if(stop&&!notice&&max)return {...base,severity:'error',title:'Temperatura máxima de la bobina',cause:'El manual describe una parada del tratamiento por temperatura máxima. El registro por sí solo no identifica el componente responsable.'};
- if(notice&&!stop&&!max)return {...base,severity:'warning',cause:'El manual describe un aviso en pantalla al alcanzar el umbral de temperatura elevada. El código por sí solo no confirma una avería de la refrigeración.'};
  return base;
 }
+function observationRule(x){
+ const list=(x.examples||[]).map(a=>{
+  const match=/^\s*TYPE:\s*[^|]+\|\s*(.+)$/i.exec(a.line);
+  return match?eventMeaning(match[1]):null;
+ });
+ if(!list.length||!list.every(m=>m&&m.severity===list[0].severity&&m.title===list[0].title))return null;
+ return {...list[0],observed:true,source:'Descripción del registro · clasificación orientativa'+(x.count>list.length?' (muestras disponibles)':'')};
+}
 function withManual(report,d){
+ const order={error:0,warning:1,unknown:2,info:3};
  let changed=false;
  const results=report.results.map(x=>{
   if(x.rule.severity!=='unknown'||Object.hasOwn(d.rules,x.code))return x;
-  const connection=x.count===x.examples.length&&x.examples.length>0&&x.examples.every(a=>a.line.trim()==='TYPE: '+x.code+' | Helmet Connected');
-  const rule=documentRule(d,x)||(connection?{title:'Casco conectado',severity:'info',cause:'La descripción de la fila indica que se conectó el casco.',source:'Descripción de la pantalla · lectura OCR sin ficha del manual',steps:[]}:null);
+  const doc=documentRule(d,x),obs=observationRule(x);
+  let rule=doc&&(doc.conflicting||doc.severity!=='unknown')?doc:obs||doc;
+  if(doc&&obs&&doc.severity!=='unknown'&&(doc.severity!==obs.severity||doc.title!==obs.title)){
+   rule={...doc,severity:'unknown',title:'Clasificación por revisar',cause:'El manual y la descripción leída no coinciden. Verifica el código y el equipo seleccionado.'};
+  }
   if(!rule)return x;
   changed=true;return {...x,rule};
  });
  if(!changed)return report;
- const order={error:0,warning:1,unknown:2,info:3};
- results.sort((a,b)=>order[a.rule.severity]-order[b.rule.severity]||b.count-a.count);
- return {...report,results,status:results.some(x=>x.rule.severity==='error')?'Posible fallo registrado · revisar':'Referencias del manual · revisar'};
+ results.sort((a,b)=>(order[a.rule.severity]??2)-(order[b.rule.severity]??2)||b.count-a.count);
+ return {...report,results,status:results.some(x=>x.rule.severity==='error')?'Posible fallo registrado · revisar':results.some(x=>x.rule.severity==='warning'||x.rule.severity==='unknown')?'Eventos que requieren revisión':'Eventos informativos registrados'};
 }
 function severityText(rule){
- const label={warning:'Aviso',error:'Error',info:'Información'}[rule.severity];
- return (label?label+' · ':'')+rule.title+(rule.documentary?' (lectura automática)':'');
+ const label={warning:'Aviso',error:'Error',info:'Información',unknown:'Sin clasificar'}[rule.severity]||'Sin clasificar';
+ return label+' · '+rule.title+(rule.documentary||rule.observed?' (orientativo)':'');
 }
 function manualSummary(r,d){
  if(!d)return '';
@@ -553,7 +587,13 @@ function manualSummary(r,d){
  }).join('');
  return lead+'<section class="panel"><h3>Consulta del manual local</h3>'+(hits||'<p>Sin coincidencias verificables. Revisa el texto OCR y el modelo.</p>')+'<small>Contrasta cada referencia con la página original. Abre cada código para ver los extractos disponibles.</small></section>';
 }
-function render(r){const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=manualSummary(r,d)+`<article><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p><p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card"><details class="log-details" ${x.rule.documentary&&r.results.length<=5?"open":""}><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':['error','warning'].includes(String(x.rule.severity).toLowerCase())?`<h3>Guía técnica · comprobaciones</h3>${(x.rule.steps||[]).map(s=>`<p class="tech-step">${e(s)}</p>`).join('')}`:x.rule.severity!=='info'?'<p>Sin validar. Revisar la documentación del equipo.</p>':'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>'}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto y traducción · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
+function severityOverview(r){
+ const names={error:'Errores',warning:'Avisos',info:'Informativos',unknown:'Sin clasificar'};
+ const counts={error:0,warning:0,info:0,unknown:0};
+ for(const x of r.results){const k=Object.hasOwn(counts,x.rule.severity)?x.rule.severity:'unknown';counts[k]+=x.count}
+ return '<div class="severity-grid" aria-label="Eventos por gravedad">'+Object.keys(names).map(k=>'<div class="severity-stat sev-'+k+'"><strong>'+counts[k]+'</strong><span>'+names[k]+'</span></div>').join('')+'</div>';
+}
+function render(r){const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=`<article class="report-overview"><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p>${severityOverview(r)}<p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card sev-${e(Object.hasOwn({error:1,warning:1,info:1,unknown:1},x.rule.severity)?x.rule.severity:"unknown")}"><details class="log-details"><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-count" aria-label="${x.count} registros">×${x.count}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':x.rule.observed?'<p>Clasificación orientativa a partir del texto leído. Contrasta el código con el manual del equipo antes de intervenir.</p>':['error','warning'].includes(String(x.rule.severity).toLowerCase())?`<h3>Guía técnica · comprobaciones</h3>${(x.rule.steps||[]).map(s=>`<p class="tech-step">${e(s)}</p>`).join('')}`:x.rule.severity!=='info'?'<p>Sin validar. Revisar la documentación del equipo.</p>':'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>'}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto y traducción · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
 action('run',async()=>{$('codeReview').replaceChildren();$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length)throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');const d=device();const result=withManual(Core.analyze(sources,d),d);offerReview(v('logText'),d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model,serial:v('serial')})});$('demo').onclick=()=>{
  const demo={id:'demo-synthetic',maker:'Simulación',model:'Banco virtual',rules:{
  DEMO01:{title:'Aviso ficticio de prueba',severity:'warning',cause:'Evento sintético para probar la aplicación.',steps:['Revisar el registro de ejemplo.'],source:'Demostración ficticia'}

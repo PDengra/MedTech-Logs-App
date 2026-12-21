@@ -46,3 +46,42 @@ test('two matching readings support event; competing strong reading requires rev
 test('no general OCR text promotes a different column identifier',()=>{
  assert.deepEqual(Core.analyze([{name:'synthetic',text:'TYPE: X09 | Helmet Connected: type: H1, ID: ABC123'}],{rules:{}}).results.map(r=>r.code),['X09']);
 });
+
+// Severity and presentation are checked with synthetic records, never private documentation.
+const fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
+const dom={};
+const get=id=>dom[id]??={value:'',files:[],replaceChildren(){this.innerHTML=''}};
+const context=vm.createContext({document:{getElementById:get,querySelectorAll:()=>[]},Core,console});
+vm.runInContext(source.slice(0,source.indexOf("$('demo').onclick")),context);
+const manual={id:'synthetic',maker:'Demo',model:'Synthetic',rules:{},docs:[{name:'example.pdf',pages:['Table 7: Example Code Malfunction Description Root Cause Parts X10 Sensor Mismatch Example discrepancy, reference X10 in the same row. Telephone Instructions: verify the source.']}],cases:[],samples:[]};
+test('duplicate manual references no longer suppress a valid classification',()=>{
+ const x={code:'X10'};
+ const hits=vm.runInContext('manualEvidence',context)(manual,x);
+ assert.equal(hits.length,1);
+ const rule=vm.runInContext('documentRule',context)(manual,x);
+ assert.equal(rule.severity,'error');
+ assert.match(rule.title,/Discordancia/);
+ assert.equal(vm.runInContext('spanishNotes',context)(hits[0],x)[0][0],'Incidencia');
+});
+test('photo descriptions classify events without confusing identifiers',()=>{
+ const raw=analyze('TYPE: X10 | Sensor Mismatch\nTYPE: X10 | Sensor Mismatch\nTYPE: X09 | Helmet Connected: type H1, ID: ABC123\nTYPE: M12 | Power Loss\nTYPE: Z42 | Unknown condition');
+ const r=vm.runInContext('withManual',context)(raw,manual);
+ assert.deepEqual(Array.from(r.results,x=>[x.code,x.rule.severity,x.count]),[['X10','error',2],['M12','warning',1],['Z42','unknown',1],['X09','info',1]]);
+ const cards=vm.runInContext('severityOverview',context)(r);
+ for(const name of ['sev-error','sev-warning','sev-info','sev-unknown'])assert.match(cards,new RegExp(name));
+ assert.match(cards,/<strong>2<\/strong><span>Errores/);
+});
+test('a bare code with no corroboration remains unknown',()=>{
+ const r=vm.runInContext('withManual',context)(analyze('TYPE: Z42'),manual);
+ assert.equal(r.results[0].rule.severity,'unknown');
+});
+test('conflicting classifications are not silently promoted',()=>{
+ const r=vm.runInContext('withManual',context)(analyze('TYPE: X10 | Helmet Connected'),manual);
+ assert.equal(r.results[0].rule.severity,'unknown');
+});
+test('explicit user rules take precedence',()=>{
+ const d={...manual,rules:{X10:{severity:'warning',title:'Reviewed local rule'}}};
+ const result=Core.analyze([{name:'synthetic',text:'TYPE: X10 | Sensor Mismatch'}],d);
+ assert.equal(vm.runInContext('withManual',context)(result,d).results[0].rule.severity,'warning');
+});
