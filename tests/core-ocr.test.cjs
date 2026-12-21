@@ -221,3 +221,14 @@ test('repair worker uses pinned public model, CPU WASM and on-device pipeline',(
  assert.match(worker,/max_new_tokens:512/);
  assert.doesNotMatch(worker,/api\.openai\.com|inference\.huggingface\.co/);
 });
+
+test('analysis screen omits redundant manual panel and optional serial, preserving library controls',()=>{
+ const html=fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8');
+ const analysis=html.slice(html.indexOf('<section id="analysis"'),html.indexOf('<section id="library"'));
+ assert.doesNotMatch(analysis,/id="(?:coverage|toRules|toManual|serial)"/);
+ assert.match(analysis,/id="device"/);
+ assert.match(analysis,/id="run"/);
+ assert.match(html,/id="manual"/);
+ assert.match(html,/id="rulesFile"/);
+ assert.doesNotMatch(source,/v\('serial'\)|\$\('coverage'\)|\$\('toRules'\)|\$\('toManual'\)/);
+});

@@ -1,4 +1,4 @@
-# MedTech Logs App · v4.11 beta
+# MedTech Logs App · v4.12 beta
 
 Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
@@ -64,3 +64,7 @@ Los botones para traducir pautas y extractos están disponibles incluso en naveg
 ## Traducción automática de pautas (v4.11)
 
 Las frases reconocidas se traducen inmediatamente. El resto de pautas del manual se traduce, tras activar el motor local una vez, al desplegar el código. Utiliza el traductor integrado del navegador si está listo o Transformers.js con OPUS-MT inglés-español, en un Web Worker separado. Se descargan archivos públicos del modelo (aprox. 130–150 MB); no se envían manuales ni pautas a un servidor de inferencia. Las traducciones son orientativas: comprueba las condiciones, negaciones, cifras y el original. Si un control conservador detecta diferencias numéricas o ausencia de una negación/condición, conserva la pauta original. Se puede cancelar y desactivar en Ajustes. Si el dispositivo no soporta el motor, se mantiene la alternativa manual.
+
+## Pantalla de análisis simplificada (v4.12)
+
+La pantalla Analizar conserva el selector de equipo y las funciones de fotografía/importación/análisis. La gestión de equipos y manuales sigue en Equipos, y la importación de bibliotecas de fichas en Ajustes. Se ha retirado el panel duplicado y el campo opcional de serie de los nuevos análisis; no se borran los informes existentes.
