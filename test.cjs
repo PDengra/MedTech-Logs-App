@@ -31,3 +31,8 @@ assert.deepEqual(Core.candidates('XO6',{}),[]);
 assert.equal(Core.analyze([{text:'XO6'}],fixture).results.some(x=>x.rule.severity==='error'),false);
 assert.equal(Core.analyze([{text:'12:45 X 06 fallo'}],fixture).results[0].code,'X06');
 assert.equal(run('12:45 X 06 fallo').results.length,0);
+assert.equal(vm.runInContext("readColumn('##\\nX 07\\nX08\\nIN')",ctx),'TYPE: ##\nTYPE: X07\nTYPE: X08');
+assert.equal(vm.runInContext("typeBox({words:[]},800,900)",ctx),null);
+assert.equal(vm.runInContext("typeBox({words:[{text:'TYPE',bbox:{x0:112,x1:172,y0:204,y1:224}}]},800,900)[1]",ctx),228);
+assert.match(vm.runInContext("manualSummary({results:[{code:'X07'}]},{docs:[{name:'Guía',pages:['texto','Description X07 Example warning']}]})",ctx),/pág. 2/);
+assert.equal(Core.analyze([{text:'TYPE: ##'}],{rules:{'##':{severity:'info'}}}).results[0].code,'##');

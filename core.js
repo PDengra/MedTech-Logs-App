@@ -61,6 +61,7 @@ function analyze(sources,device){
     for(const m of clean.matchAll(/(?:^|[\s|,;:])([A-Z]\s+\d{2,4})(?![\w.-])/gi)){
      if(Object.hasOwn(rules,m[1].toUpperCase().replace(/\s/g,'')))add(m[1]);
     }
+    if(/(?:^|\s)##(?=\s|$)/.test(clean)&&Object.hasOwn(rules,'##'))add('##');
     if(pat)for(const c of clean.match(pat)||[])add(c);
     for(const m of clean.matchAll(/(?:^|[\s|,;:[("'=])([A-Z]{1,3}[-_]?\d{1,5})(?![\w.-])/gi))add(m[1]);
     for(const m of clean.matchAll(/(?:^|[|;\t,])\s*([A-Z]\s+\d{2,3})(?=\s|[|;,]|$)/gi))add(m[1]);
