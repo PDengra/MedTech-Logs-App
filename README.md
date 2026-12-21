@@ -1,4 +1,6 @@
-# MedTech Logs App · v4.7 beta
+# MedTech Logs App · v4.8 beta
+
+Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
 Cada código del informe muestra una tarjeta con un color y una etiqueta de gravedad: error (rojo), aviso (amarillo), información (verde) o sin clasificar (gris). Las referencias duplicadas de una misma tabla se agrupan; las clasificaciones automáticas se señalan como orientativas y no sustituyen la documentación validada.
 

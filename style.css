@@ -36,3 +36,13 @@
 .log-count{font-weight:700;color:var(--severity);border:1px solid currentColor;border-radius:20px;padding:2px 9px;white-space:nowrap;font-size:.85rem}
 @media(max-width:520px){.severity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.log-summary{gap:8px;padding:12px 10px}.log-title{font-size:.95rem}}
 @media print{.severity-stat,.log-card,.log-summary{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+/* v4.8: repair guidance belongs to the existing color-coded card. */
+.repair-guidance{margin:14px 0;padding:13px;border:1px solid var(--line);border-left:4px solid var(--severity,var(--line));border-radius:8px;background:var(--bg)}
+.repair-guidance h3{margin:0 0 10px;font-size:1.04rem;color:var(--severity,var(--text))}
+.repair-group{border-top:1px solid var(--line);padding:.8rem 0 0;margin-top:.7rem}
+.repair-group h4{margin:0 0 .25rem;font-size:.95rem}
+.repair-group ol{margin:.65rem 0;padding-left:1.5rem}.repair-group li{margin:.65rem 0;padding-left:.2rem}
+.repair-original{padding:5px 8px;margin:.3rem 0;font-size:.86rem;background:transparent}
+.repair-original summary{color:var(--muted);font-weight:500}
+.repair-caution{font-size:.87rem;color:var(--muted);margin:10px 0 0}

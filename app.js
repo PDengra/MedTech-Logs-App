@@ -587,13 +587,114 @@ function manualSummary(r,d){
  }).join('');
  return lead+'<section class="panel"><h3>Consulta del manual local</h3>'+(hits||'<p>Sin coincidencias verificables. Revisa el texto OCR y el modelo.</p>')+'<small>Contrasta cada referencia con la página original. Abre cada código para ver los extractos disponibles.</small></section>';
 }
+/* Procedures are extracted from the selected device's local documents only.
+   Do not generate repair instructions from a code or a possible cause. */
+function procedureTitle(label){
+ const k=label.toLowerCase().replace(/\s+/g,' ');
+ if(/telephone|remote|phone|telef[oó]n|remota/.test(k))return 'Asistencia técnica remota';
+ if(/site visit|on.site|field service|visita|presencial/.test(k))return 'Intervención técnica presencial';
+ if(/diagnostic|troubleshoot|diagn[oó]stico|comprobaci/.test(k))return 'Comprobaciones y diagnóstico';
+ if(/repair|corrective|remedial|reparaci|correctiva/.test(k))return 'Acciones correctivas';
+ return 'Procedimiento indicado en el manual';
+}
+function procedureTranslation(text){
+ // Complete, unambiguous phrases only: never translate a fragment and drop its conditions.
+ const clean=text.trim().replace(/[.。]+$/,'').replace(/\s+/g,' ');
+ const exact=[
+  [/^disconnect and reconnect the helmet$/i,'Desconectar y volver a conectar el casco.'],
+  [/^turn (?:the )?power off and then on$/i,'Apagar y volver a encender el equipo.'],
+  [/^power cycle the (?:system|device)$/i,'Apagar y volver a encender el equipo.'],
+  [/^restart the system$/i,'Reiniciar el sistema.'],
+  [/^restart the device$/i,'Reiniciar el dispositivo.'],
+  [/^check the cable connections$/i,'Comprobar las conexiones del cableado.'],
+  [/^verify the power supply$/i,'Verificar la alimentación eléctrica.'],
+  [/^record the error code$/i,'Registrar el código de error.'],
+  [/^contact technical support$/i,'Contactar con el soporte técnico.'],
+  [/^if the problem persists,? contact technical support$/i,'Si el problema persiste, contactar con el soporte técnico.'],
+  [/^if the error (?:occurs |is )?repeatedly,? (?:a )?site visit is required$/i,'Si el error se repite, se requiere una visita técnica.']
+ ];
+ return exact.find(([pattern])=>pattern.test(clean))?.[1]||'';
+}
+function procedureSections(hit,code){
+ const body=String(hit.body||'');
+ if(!body.toUpperCase().startsWith(code.toUpperCase()))return [];
+ // Do not grab instructions outside the record's own table or row. Flattened PDF
+ // rows are supported, but a heading or unrelated neighbouring code ends the block.
+ let row=body.slice(code.length).trim();
+ const nextTable=row.search(/\b(?:table|tabla)\s+\d{1,4}\s*[:.\-–]/i);
+ if(nextTable>=0)row=row.slice(0,nextTable);
+ const headings=/\b(?:telephone instructions?|phone instructions?|remote (?:service |support )?instructions?|site visit instructions?|on[- ]?site (?:service )?instructions?|field service instructions?|corrective actions?|remedial actions?|repair procedures?|repair instructions?|diagnostic procedures?|troubleshooting (?:steps|instructions|procedure)|recommended actions?|instrucciones (?:telef[oó]nicas?|remotas?|de visita|presenciales?|de reparaci[oó]n)|acciones? correctivas?|procedimientos? de (?:diagn[oó]stico|reparaci[oó]n)|comprobaciones|soluci[oó]n|solution)\b\s*(?=[:：.]|\d{1,2}[.)]|[•■▪]|$)/gi;
+ // Flattened PDFs sometimes omit punctuation after a named section, followed
+ // directly by its first numbered instruction or a single imperative.
+ const matches=[...row.matchAll(headings)];
+ const groups=[];
+ for(const [i,h] of matches.entries()){
+  let fragment=row.slice(h.index+h[0].length,matches[i+1]?.index??row.length).replace(/^\s*[:：.]\s*/,'').trim();
+  // Never run into an illustration/supply list or another record.
+  const ending=fragment.search(/\b(?:spare parts(?:\s*(?:&|and)\s*tools)?|parts required|illustration|figure\s+\d+|figura\s+\d+|IFU)\s*[:：]/i);
+  if(ending>=0)fragment=fragment.slice(0,ending).trim();
+  if(!fragment||/^(?:not applicable|n\/?a|none|no aplica)[.\s]*$/i.test(fragment))continue;
+  const markers=[...fragment.matchAll(/(?:^|\s)(\d{1,2})[.)]\s+(?=[A-Za-zÁÉÍÓÚáéíóúÑñ])/g)];
+  let steps=[];
+  if(markers.length){
+   // A prefix can contain a condition applying to the entire sequence.
+   const pre=fragment.slice(0,markers[0].index).trim();
+   if(pre)steps.push(pre);
+   for(const [j,m] of markers.entries()){
+    const step=fragment.slice(m.index+m[0].length,markers[j+1]?.index??fragment.length).trim();
+    if(step)steps.push(step);
+   }
+  }else if(/[•■▪]/.test(fragment)){
+   steps=fragment.split(/[•■▪]/).map(s=>s.trim()).filter(Boolean);
+  }else steps=[fragment];
+  // Long/garbled table extracts are not offered as verified steps.
+  if(!steps.length||steps.length>25||steps.some(step=>step.length>1600))continue;
+  groups.push({label:procedureTitle(h[0]),steps,source:hit.name+' · pág. '+hit.page+(hit.table?' · tabla '+hit.table:''),clipped:!!hit.clipped});
+ }
+ return groups;
+}
+function repairGroups(d,x){
+ if(!d)return [];
+ const groups=[],seen=new Set();
+ const add=g=>{
+  const key=JSON.stringify(g.steps.map(step=>String(step).replace(/\s+/g,' ').trim().toLowerCase()));
+  if(!seen.has(key)){seen.add(key);groups.push(g)}
+ };
+ const local=d.rules?.[x.code];
+ if(Array.isArray(local?.steps)){
+  const steps=local.steps.filter(s=>typeof s==='string'&&s.trim()).map(s=>s.trim());
+  if(steps.length)add({label:'Pautas de la ficha técnica local',steps,source:local.source||'Ficha registrada por el técnico',local:true});
+ }
+ // Do not combine inconsistent code interpretations into a repair plan.
+ if(x.rule?.conflicting||x.rule?.title==='Clasificación por revisar')return groups;
+ for(const hit of manualEvidence(d,x)){
+  for(const group of procedureSections(hit,x.code))add(group);
+ }
+ return groups;
+}
+function repairGuidance(d,x){
+ if(!['error','warning'].includes(x.rule?.severity))return '';
+ const groups=repairGroups(d,x);
+ const title='<section class="repair-guidance"><h3>Pautas para reparar o comprobar</h3>';
+ const caution='<p class="repair-caution"><strong>Antes de intervenir:</strong> confirma el modelo, la versión, el código y el procedimiento del fabricante. Solo personal autorizado y fuera de tratamiento; verifica la seguridad y el funcionamiento antes de devolver el equipo al servicio clínico.</p>';
+ if(!groups.length)return title+'<p>No hay pautas específicas verificables para este código en la ficha o el manual local. No se genera un procedimiento de reparación a partir de una hipótesis.</p><p>Documenta el evento y consulta la documentación de servicio o el soporte autorizado.</p>'+caution+'</section>';
+ return title+groups.map(g=>{
+  const translations=g.steps.map(step=>g.local?'':procedureTranslation(step));
+  const html=g.steps.map((step,i)=>'<li>'+(translations[i]?'<span>'+e(translations[i])+'</span><details class="repair-original"><summary>Original del manual</summary><span lang="en">'+e(step)+'</span></details>':'<span>'+e(step)+'</span>')+'</li>').join('');
+  const canTranslate=!g.local&&translations.some(t=>!t)&&'Translator' in globalThis;
+  return '<section class="repair-group manual-extract"><h4>'+e(g.label)+'</h4><small>'+e(g.source)+'</small>'+(g.clipped?'<p class="repair-caution">Extracto parcial: verifica el procedimiento completo en el manual.</p>':'')+'<ol>'+html+'</ol>'+
+   (canTranslate?'<button type="button" class="translate-local">Traducir pautas al español</button><div class="translated" role="status"></div><details><summary>Texto original completo de estas pautas</summary><div class="manual-source" lang="en">'+e(g.steps.map((s,i)=>(i+1)+'. '+s).join('\n'))+'</div></details>':'')+
+   '</section>';
+ }).join('')+caution+'</section>';
+}
+
 function severityOverview(r){
  const names={error:'Errores',warning:'Avisos',info:'Informativos',unknown:'Sin clasificar'};
  const counts={error:0,warning:0,info:0,unknown:0};
  for(const x of r.results){const k=Object.hasOwn(counts,x.rule.severity)?x.rule.severity:'unknown';counts[k]+=x.count}
  return '<div class="severity-grid" aria-label="Eventos por gravedad">'+Object.keys(names).map(k=>'<div class="severity-stat sev-'+k+'"><strong>'+counts[k]+'</strong><span>'+names[k]+'</span></div>').join('')+'</div>';
 }
-function render(r){const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=`<article class="report-overview"><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p>${severityOverview(r)}<p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card sev-${e(Object.hasOwn({error:1,warning:1,info:1,unknown:1},x.rule.severity)?x.rule.severity:"unknown")}"><details class="log-details"><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-count" aria-label="${x.count} registros">×${x.count}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':x.rule.observed?'<p>Clasificación orientativa a partir del texto leído. Contrasta el código con el manual del equipo antes de intervenir.</p>':['error','warning'].includes(String(x.rule.severity).toLowerCase())?`<h3>Guía técnica · comprobaciones</h3>${(x.rule.steps||[]).map(s=>`<p class="tech-step">${e(s)}</p>`).join('')}`:x.rule.severity!=='info'?'<p>Sin validar. Revisar la documentación del equipo.</p>':'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>'}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto y traducción · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
+function render(r){const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=`<article class="report-overview"><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p>${severityOverview(r)}<p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card sev-${e(Object.hasOwn({error:1,warning:1,info:1,unknown:1},x.rule.severity)?x.rule.severity:"unknown")}"><details class="log-details"><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-count" aria-label="${x.count} registros">×${x.count}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':x.rule.observed?'<p>Clasificación orientativa a partir del texto leído. Contrasta el código con el manual del equipo antes de intervenir.</p>':x.rule.severity==='unknown'?'<p>Sin validar. Revisar la documentación del equipo.</p>':x.rule.severity==='info'?'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>':''}${repairGuidance(d,x)}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto y traducción · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
 action('run',async()=>{$('codeReview').replaceChildren();$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length)throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');const d=device();const result=withManual(Core.analyze(sources,d),d);offerReview(v('logText'),d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model,serial:v('serial')})});$('demo').onclick=()=>{
  const demo={id:'demo-synthetic',maker:'Simulación',model:'Banco virtual',rules:{
  DEMO01:{title:'Aviso ficticio de prueba',severity:'warning',cause:'Evento sintético para probar la aplicación.',steps:['Revisar el registro de ejemplo.'],source:'Demostración ficticia'}

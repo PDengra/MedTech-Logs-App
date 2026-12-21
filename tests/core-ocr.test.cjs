@@ -85,3 +85,44 @@ test('explicit user rules take precedence',()=>{
  const result=Core.analyze([{name:'synthetic',text:'TYPE: X10 | Sensor Mismatch'}],d);
  assert.equal(vm.runInContext('withManual',context)(result,d).results[0].rule.severity,'warning');
 });
+
+test('manual repair sections preserve order, conditions and separate sources',()=>{
+ const hit={name:'synthetic-guide.txt',page:4,table:'7',body:'X10 Sensor Mismatch. Telephone Instructions 1. Record the error code. 2. If the problem persists, contact technical support. Site Visit Instructions: 1. Consult the approved checklist. 2. Document the result.'};
+ const groups=vm.runInContext('procedureSections',context)(hit,'X10');
+ assert.equal(groups.length,2);
+ assert.deepEqual(Array.from(groups[0].steps),['Record the error code.','If the problem persists, contact technical support.']);
+ assert.match(groups[0].source,/pág. 4 · tabla 7/);
+ assert.equal(groups[1].label,'Intervención técnica presencial');
+});
+test('steps come from the matching code, not the next row',()=>{
+ const d={...manual,docs:[{name:'synthetic-guide.txt',pages:['Table 7: Example Code Malfunction Description Root Cause Parts X10 Sensor Mismatch. Telephone Instructions 1. Record the error code. 2. Contact technical support. X11 Motor Fault. Telephone Instructions 1. UNRELATED INSTRUCTION.']}]};
+ const x={code:'X10',rule:{severity:'error'}};
+ const html=vm.runInContext('repairGuidance',context)(d,x);
+ assert.match(html,/Pautas para reparar o comprobar/);
+ assert.match(html,/Registrar el código de error/);
+ assert.match(html,/synthetic-guide.txt · pág. 1 · tabla 7/);
+ assert.doesNotMatch(html,/UNRELATED INSTRUCTION/);
+});
+test('original text and the full condition are preserved',()=>{
+ const translator=vm.runInContext('procedureTranslation',context);
+ assert.match(translator('If the problem persists, contact technical support.'),/^Si el problema persiste/);
+ assert.equal(translator('Restart the system only under specific conditions.'),'');
+});
+test('missing manual procedures do not invent a repair',()=>{
+ const html=vm.runInContext('repairGuidance',context)({...manual,docs:[]},{code:'X10',rule:{severity:'error'}});
+ assert.match(html,/No hay pautas específicas verificables/);
+ assert.doesNotMatch(html,/<ol>/);
+ assert.equal(vm.runInContext('repairGuidance',context)(manual,{code:'X09',rule:{severity:'info'}}),'');
+});
+test('locally validated rule procedures remain visible',()=>{
+ const d={...manual,docs:[],rules:{X10:{title:'Local review',severity:'error',steps:['Paso revisado <x>'],source:'Local authorized procedure'}}};
+ const html=vm.runInContext('repairGuidance',context)(d,{code:'X10',rule:d.rules.X10});
+ assert.match(html,/Paso revisado &lt;x&gt;/);
+ assert.match(html,/Ficha técnica local|ficha técnica local/);
+ assert.match(html,/Local authorized procedure/);
+});
+test('conflicting classifications do not offer automatic manual procedures',()=>{
+ const d={...manual,docs:[{name:'synthetic-guide.txt',pages:['Table 7: Code Description Root Cause X10 Sensor Mismatch. Telephone Instructions 1. Record the error code.']}]};
+ const groups=vm.runInContext('repairGroups',context)(d,{code:'X10',rule:{severity:'error',conflicting:true}});
+ assert.equal(groups.length,0);
+});
