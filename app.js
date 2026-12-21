@@ -387,13 +387,34 @@ async function nativeScreen(img){
  const detector=new window.TextDetector(),items=await detector.detect(img);
  return items.sort((a,b)=>a.boundingBox.y-b.boundingBox.y||a.boundingBox.x-b.boundingBox.x).map(x=>x.rawValue).join('\n');
 }
+async function isolatedCV(canvas){
+ const bitmap=await createImageBitmap(canvas);
+ return new Promise((resolve,reject)=>{
+  let w;try{w=new Worker('opencv-worker.js?v=43');}catch(e){bitmap.close();reject(e);return;}
+  const finish=(error,value)=>{clearTimeout(timer);w.terminate();error?reject(error):resolve(value);};
+  const timer=setTimeout(()=>finish(Error('OpenCV: tiempo máximo')),15000);
+  w.onmessage=e=>e.data.error?finish(Error(e.data.error)):finish(null,e.data.bitmap);
+  w.onerror=e=>finish(Error(e.message||'OpenCV worker'));
+  w.postMessage({bitmap},[bitmap]);
+ });
+}
 async function scanScreen(worker,img,d){
  const c=document.createElement('canvas'),scale=Math.min(1,1400/Math.max(img.width,img.height));
  c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
  await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
  const result=(await worker.recognize(c,{}, {text:true})).data;
- return {text:result.text.trim(),other:'',confidence:Number(result.confidence)||0,changes:['Modo estable: una sola lectura OCR']};
+ let text=result.text.trim(),confidence=Number(result.confidence)||0,other='',changes=[];
+ $('photostatus').textContent='Lectura inicial lista. Mejorando imagen en segundo plano…';
+ try{
+ const bitmap=await isolatedCV(c);
+ try{c.getContext('2d').drawImage(bitmap,0,0);}finally{bitmap.close();}
+ const extra=(await worker.recognize(c,{}, {text:true})).data;
+ const candidate=extra.text.trim(),score=Number(extra.confidence)||0;
+ if(candidate&&(!text||(score>confidence+5&&candidate.length>=text.length*.75))){other=text;text=candidate;confidence=score;}else if(candidate!==text)other=candidate;
+ changes.push('OpenCV completado');
+ }catch(e){changes.push('Se conserva lectura inicial: '+e.message);}
+ return {text,other,confidence,changes};
 }
 function sameModel(a,b){
  const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
