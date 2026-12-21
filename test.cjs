@@ -25,3 +25,9 @@ vm.runInContext(src.slice(0,src.indexOf("$('demo').onclick"))+"state={devices:[{
  await get('run').onclick();assert.match(get('result').innerHTML,/mensaje sin identificador &lt;img&gt;/);
  console.log('OK: texto, tablas, códigos desconocidos, avisos mixtos, ZIP y vista previa');
 })();
+const fixture={id:'mock',rules:{X06:{severity:'error',title:'Ejemplo'}}};
+assert.deepEqual(Core.candidates('12:45 XO6 fallo',fixture.rules),[{raw:'XO6',code:'X06'}]);
+assert.deepEqual(Core.candidates('XO6',{}),[]);
+assert.equal(Core.analyze([{text:'XO6'}],fixture).results.some(x=>x.rule.severity==='error'),false);
+assert.equal(Core.analyze([{text:'12:45 X 06 fallo'}],fixture).results[0].code,'X06');
+assert.equal(run('12:45 X 06 fallo').results.length,0);

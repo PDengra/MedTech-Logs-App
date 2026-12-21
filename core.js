@@ -11,6 +11,20 @@ function cells(line,sep){
  }
  parts.push(value.trim());return parts;
 }
+// Sugiere solo códigos de fichas locales. No cambia la lectura original.
+function candidates(text,rules){
+ const keys=Object.keys(rules).filter(k=>/^[A-Z][0-9]{2,4}$/.test(k));
+ const out=[];
+ if(!keys.length)return out;
+ for(const line of text.split(/\r?\n/)){
+  for(const m of line.toUpperCase().matchAll(/(?:^|[^A-Z0-9_.-])([A-Z][ \t]?[0-9OIL|](?:[ \t]?[0-9OIL|]){1,3})(?![A-Z0-9_.-])/g)){
+   const raw=m[1],code=raw.replace(/[ \t]/g,'').replace(/O/g,(c,i)=>i?'0':c).replace(/[IL|]/g,(c,i)=>i?'1':c);
+   if(raw!==code&&/\d/.test(raw)&&keys.includes(code)&&!out.some(x=>x.raw===raw))out.push({raw,code});
+   if(out.length>=15)return out;
+  }
+ }
+ return out;
+}
 function analyze(sources,device){
  let lines=0,unknown=0,examples=[],preview=[],items=new Map(),unmatched=0;
  const rules=device.rules||{},keys=Object.keys(rules);
@@ -44,6 +58,9 @@ function analyze(sources,device){
    if(column&&(/\d/.test(column)||Object.hasOwn(rules,column.toUpperCase())))add(column,true);
    for(const m of clean.matchAll(/\b(event\s*code|error\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[\w.-]{1,32})(?![\w.-])/gi))add(m[2],!/^(type|tipo)$/i.test(m[1]));
    if(!codes.size){
+    for(const m of clean.matchAll(/(?:^|[\s|,;:])([A-Z]\s+\d{2,4})(?![\w.-])/gi)){
+     if(Object.hasOwn(rules,m[1].toUpperCase().replace(/\s/g,'')))add(m[1]);
+    }
     if(pat)for(const c of clean.match(pat)||[])add(c);
     for(const m of clean.matchAll(/(?:^|[\s|,;:[("'=])([A-Z]{1,3}[-_]?\d{1,5})(?![\w.-])/gi))add(m[1]);
     for(const m of clean.matchAll(/(?:^|[|;\t,])\s*([A-Z]\s+\d{2,3})(?=\s|[|;,]|$)/gi))add(m[1]);
@@ -67,4 +84,4 @@ function analyze(sources,device){
  const status=!lines?'Registro vacío':!results.length?(unknown?'Avisos sin código · revisar':'Texto leído sin códigos reconocibles'):results.some(x=>x.rule.severity==='error')?'Fallo registrado':unknown||results.some(x=>x.rule.severity!=='info')?'Requiere revisión':'Eventos informativos encontrados';
  return {lines,unknown,examples,unmatched,preview:results.length?[]:preview,results,status,files:sources.map(x=>x.name),date:new Date().toISOString(),device:device.id};
 }
-g.Core={analyze,translate};})(globalThis);
+g.Core={analyze,translate,candidates};})(globalThis);
