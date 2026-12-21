@@ -1,4 +1,4 @@
-# MedTech Logs App · v4.14 beta
+# MedTech Logs App · v4.15 beta
 
 Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
@@ -76,3 +76,7 @@ En Analizar, abre «Texto del registro o de la fotografía» para ver, pegar o c
 ## Confirmación compacta de fotografía (v4.14)
 
 La última fotografía seleccionada se indica con «Fichero añadido» y su nombre. Se elimina la miniatura general en ordenador y móvil, sin modificar la lectura OCR, los recortes de confirmación ni la posibilidad de repetir el OCR o limpiar las capturas.
+
+## Eliminar manuales (v4.15)
+
+En Equipos, cada manual indexado tiene un botón Eliminar. La confirmación identifica el equipo y la posición del manual, incluso si hay dos con el mismo nombre. Borra solo la copia e índice de ese documento en el navegador; no elimina el archivo original del dispositivo, otros manuales ni informes guardados. Los siguientes análisis consultan los manuales restantes.

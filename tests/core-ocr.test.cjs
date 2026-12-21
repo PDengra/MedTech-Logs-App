@@ -253,3 +253,12 @@ test('photo attachment badge replaces the preview without removing the OCR sourc
  assert.match(source,/createImageBitmap\(selectedPhoto\)/);
  assert.match(source,/\$\('photoAttachment'\)\.hidden=true;\$\('photoFilename'\)\.textContent=''/);
 });
+
+test('manual deletion is scoped to the selected device and document ID and requires confirmation',()=>{
+ assert.match(source,/data-delete-doc="\$\{e\(x\.id\)\}"/);
+ assert.match(source,/data-device-id="\$\{e\(d\.id\)\}"/);
+ assert.match(source,/d\.docs\.findIndex\(doc=>doc\.id===button\.dataset\.deleteDoc\)/);
+ assert.match(source,/if\(!confirm\('¿Eliminar el manual/);
+ assert.match(source,/d\.docs\.splice\(index,1\)/);
+ assert.match(source,/catch\(err\)\{d\.docs\.splice\(index,0,doc\)/);
+});

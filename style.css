@@ -91,3 +91,11 @@
 .photo-file>div{min-width:0}
 .photo-file small{overflow-wrap:anywhere;word-break:normal;color:var(--muted)}
 @media print{.photo-file{display:none!important}}
+
+/* v4.15: one clearly scoped deletion button per locally indexed manual. */
+.manual-library-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.manual-library-name{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.manual-library-name strong{font-size:.95rem;font-weight:600}
+.manual-library-actions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.delete-manual{color:var(--sev-error);border-color:var(--sev-error)}
+@media(max-width:520px){.manual-library-actions{width:100%}.manual-library-actions button{flex:1}}
