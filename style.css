@@ -73,3 +73,13 @@
 .repair-auto-note{font-size:.85rem;color:var(--muted);margin:10px 0}
 .translation-stop[hidden]{display:none!important}
 .repair-step[data-translated=yes] .repair-step-value{color:var(--text)}
+
+/* v4.13: keep the editable OCR text out of the way until needed. */
+.log-text-drawer{padding:0;overflow:hidden}
+.log-text-drawer>summary{padding:12px 14px;min-height:44px;line-height:1.55;cursor:pointer}
+.log-text-drawer>summary:focus-visible{outline:2px solid #78b8f5;outline-offset:-3px}
+.log-text-drawer[open]>summary{border-bottom:1px solid var(--line)}
+.log-text-drawer .drawer-hint{font-weight:500;font-size:.80rem;color:var(--muted);margin-left:.5rem}
+.log-text-drawer>label,.log-text-drawer>small{margin:12px 14px}
+.log-text-drawer textarea{width:100%;font-size:16px}
+@media print{.log-text-drawer{display:none!important}}

@@ -232,3 +232,13 @@ test('analysis screen omits redundant manual panel and optional serial, preservi
  assert.match(html,/id="rulesFile"/);
  assert.doesNotMatch(source,/v\('serial'\)|\$\('coverage'\)|\$\('toRules'\)|\$\('toManual'\)/);
 });
+
+test('log text editor is nested in a closed-by-default native disclosure',()=>{
+ const html=fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8');
+ const match=html.match(/<details id="logInputDetails"[^>]*>.*?<\/details>/s);
+ assert.ok(match);
+ assert.doesNotMatch(match[0].split('>')[0],/\bopen\b/);
+ assert.match(match[0],/<summary>Texto del registro o de la fotografía/);
+ assert.match(match[0],/<textarea id="logText"/);
+ assert.match(source,/if\(v\('logText'\)\.trim\(\)\)sources\.push/);
+});

@@ -1,4 +1,4 @@
-# MedTech Logs App · v4.12 beta
+# MedTech Logs App · v4.13 beta
 
 Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
@@ -68,3 +68,7 @@ Las frases reconocidas se traducen inmediatamente. El resto de pautas del manual
 ## Pantalla de análisis simplificada (v4.12)
 
 La pantalla Analizar conserva el selector de equipo y las funciones de fotografía/importación/análisis. La gestión de equipos y manuales sigue en Equipos, y la importación de bibliotecas de fichas en Ajustes. Se ha retirado el panel duplicado y el campo opcional de serie de los nuevos análisis; no se borran los informes existentes.
+
+## Texto de registro plegable (v4.13)
+
+En Analizar, abre «Texto del registro o de la fotografía» para ver, pegar o corregir el texto. El apartado permanece cerrado por defecto, tanto en el móvil como en el ordenador; el análisis sigue utilizando su contenido aunque esté plegado.
