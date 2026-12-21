@@ -138,7 +138,7 @@ function ocrWords(data){
 }
 function typeBox(data,w,h){
  const words=ocrWords(data);
- const label=words.find(x=>/^(TYPE|TIPO)$/i.test(x.text.trim()));
+ const label=words.find(x=>/^(TYPE|TIPO|CODE|CÓDIGO|CODIGO|ERROR|FAULT|ALARM)$/i.test(x.text.trim()));
  if(!label)return null;
  const {x0,y0,x1,y1}=label.bbox, size=x1-x0;
  const left=Math.max(0,Math.round(x0-size*.35)),top=Math.round(y1+(y1-y0)*.2);
@@ -152,13 +152,17 @@ function documented(d,code){
  return Object.hasOwn(d.rules,code)||manualEvidence(d,{code}).length>0;
 }
 function digitOptions(code){
- const out=[];
- if(!/^[A-Z]{1,3}\d{2,4}$/.test(code))return out;
- for(let i=1;i<code.length;i++){
-  const other=({'3':'9','9':'3','8':'6','6':'8','5':'6','0':'8'})[code[i]];
-  if(other)out.push(code.slice(0,i)+other+code.slice(i+1));
+ const out=new Set();
+ if(!/^[A-Z]{1,3}\d{1,5}$/.test(code))return [];
+ const groups=['39','368','56','08','17','25','OQ','IL','SZ','B8','G6','Z2','O0','I1','S5'];
+ for(let i=0;i<code.length;i++)for(const group of groups){
+  if(!group.includes(code[i]))continue;
+  for(const other of group){
+   const candidate=code.slice(0,i)+other+code.slice(i+1);
+   if(candidate!==code&&/^[A-Z]{1,3}\d{1,5}$/.test(candidate))out.add(candidate);
+  }
  }
- return out;
+ return [...out];
 }
 function agreeColumn(initial,attempts,d,changes){
  const rows=initial.split('\n'),others=attempts.map(t=>t.split('\n')).filter(lines=>lines.length===rows.length);
@@ -351,7 +355,7 @@ async function scanScreen(worker,img,d){
    const region=(await worker.recognize(crop,{}, {text:true,tsv:true,blocks:true})).data;
    const initialZoom=crop.height/box[3];
    column=readColumn(region.text);
-   column=byDescription(column,first,region,box,crop.height/box[3],d,changes);
+   // Documentary matches must not silently change a visual reading.
    const uncertain=column.split('\n').some(row=>digitOptions(row.slice(6)).length&&!documented(d,row.slice(6)));
    if(uncertain){
     const attempts=[];
@@ -366,24 +370,29 @@ async function scanScreen(worker,img,d){
      crop.getContext('2d').drawImage(canvas,...box,0,0,crop.width,crop.height);
      attempts.push(readColumn((await worker.recognize(crop)).data.text));
     }
-    column=agreeColumn(column,attempts,d,changes);
+    const originalRows=column.split('\n');
+    for(const attempt of attempts){
+     const rows=attempt.split('\n');
+     if(rows.length!==originalRows.length)continue;
+     rows.forEach((row,i)=>{if(row!==originalRows[i]){const note='Lecturas alternativas: '+originalRows[i]+' / '+row;if(!changes.includes(note))changes.push(note);}});
+    }
    }
    const checked=await checkCells(worker,img,scale,box,first,region,initialZoom,column,d,changes);
    if(checked){column=checked;aligned=true}
   }
-  if(!/\d/.test(column)){
+  {
    await worker.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'});
    ctx.drawImage(img,0,0,w,h);
    alt=(await worker.recognize(canvas)).data.text.trim();
   }
  }catch{ /* Conserva la lectura inicial. */ }
  const score=text=>Core.analyze([{name:'OCR',text}],d).results.filter(x=>Object.hasOwn(d.rules,x.code)||manualEvidence(d,x).length).length;
- if(!full||score(alt)>score(full))[full,alt]=[alt,full];
+ if(!full)[full,alt]=[alt,full];
  if(/\d/.test(column)){
-  if(aligned||changes.length||score(column)>=score(full))return {text:column,other:full,changes};
+  if(aligned)return {text:column,other:[full,alt].filter(Boolean).join('\n\n'),changes};
   alt=column;
  }
- return {text:full,other:alt};
+ return {text:full,other:alt,changes};
 }
 function sameModel(a,b){
  const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
