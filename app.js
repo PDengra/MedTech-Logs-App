@@ -384,12 +384,13 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
  if(!first.text.trim()||(original.text.trim()&&quality(original)>quality(first)+5))first=original;
  ctx.putImageData(pixels,0,0);
  const changes=[];
+ let bestConfidence=quality(first);
  let full=first.text.trim(),alt=[...new Set([original.text.trim(),binary.text.trim()].filter(t=>t&&t!==first.text.trim()))].join('\n\n'),column='',aligned=false;
  if(skew){
   const rotated=rotateOcrSource(img,skew);
   const corrected=(await worker.recognize(rotated)).data;
-  if(corrected.text.trim()&&quality(corrected)>quality(first)+5){
-   alt=[full,alt].filter(Boolean).join('\n\n');full=corrected.text.trim();
+  if(corrected.text.trim()&&quality(corrected)>bestConfidence+5&&corrected.text.trim().length>=full.length*.75){
+   alt=[full,alt].filter(Boolean).join('\n\n');full=corrected.text.trim();bestConfidence=quality(corrected);
    changes.push('Lectura con inclinación corregida: '+skew+'°');
   }else if(corrected.text.trim()&&corrected.text.trim()!==full){alt=[alt,corrected.text.trim()].filter(Boolean).join('\n\n');}
  }
@@ -439,17 +440,18 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
    const ip=ic.getImageData(0,0,w,h);for(let i=0;i<ip.data.length;i+=4){ip.data[i]=255-ip.data[i];ip.data[i+1]=255-ip.data[i+1];ip.data[i+2]=255-ip.data[i+2];}ic.putImageData(ip,0,0);
    await worker.setParameters({tessedit_pageseg_mode:'6'});
    const inverse=(await worker.recognize(inverted)).data;
-   if(inverse.text.trim()&&quality(inverse)>Math.max(quality(first),quality(sparseResult))+8&&inverse.text.trim().length>=full.length*.75){alt=[alt,full].filter(Boolean).join('\n\n');full=inverse.text.trim();changes.push('Lectura de pantalla invertida seleccionada por confianza OCR');}
+   if(inverse.text.trim()&&quality(inverse)>bestConfidence+8&&inverse.text.trim().length>=full.length*.75){alt=[alt,full].filter(Boolean).join('\n\n');full=inverse.text.trim();bestConfidence=quality(inverse);changes.push('Lectura de pantalla invertida seleccionada por confianza OCR');}
    else if(inverse.text.trim()&&inverse.text.trim()!==full)alt=[alt,inverse.text.trim()].filter(Boolean).join('\n\n');
    alt=[...new Set([alt,sparse].filter(t=>t&&t!==full))].join('\n\n');
   }
  }catch(err){changes.push('Lectura adicional incompleta: '+(err?.message||'error OCR'));}
  
- if(!full)[full,alt]=[alt,full];
+ if(!full){const options=alt.split('\n\n').filter(t=>t.trim());full=options.shift()||column;alt=options.join('\n\n');}
+ alt=[...new Set(alt.split('\n\n').filter(t=>t.trim()&&t.trim()!==full.trim()))].join('\n\n');
  if(column){
-  return {text:full||column,other:[...new Set([column,alt].filter(t=>t&&t!==full))].join('\n\n'),changes};
+  return {text:full||column,other:[...new Set([column,alt].filter(t=>t&&t!==full))].join('\n\n'),confidence:bestConfidence,changes};
  }
- return {text:full,other:alt,changes};
+ return {text:full,other:alt,confidence:bestConfidence,changes};
 }
 function sameModel(a,b){
  const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -579,7 +581,7 @@ async function recognizePhoto(append=false){
  offerReview(input,d);
  render({...analysis,photo:true,suggestions:Core.candidates(input,d.rules),serial:v('serial'),label:d.maker+' '+d.model});
  $('photostatus').textContent=(scan.changes?.length?'Revisión de la lectura OCR: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
- status('OCR completado · revisa el informe provisional');
+ status('OCR completado · confianza estimada '+Math.round(scan.confidence||0)+' % · revisa el informe provisional');
  }catch(err){$('photostatus').textContent='Error OCR: '+err.message;status($('photostatus').textContent)}
  finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo','camera','photo']){const el=$(k);if(el)el.disabled=false}}
 }
