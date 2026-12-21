@@ -161,3 +161,34 @@ test('external handoff is an explicit action with escaped prompt and no query-st
  assert.doesNotMatch(html,/<script>/);
  assert.doesNotMatch(html,/chatgpt\.com\/\?q=/);
 });
+
+test('manual repair translation button exists with no Translator API',()=>{
+ const d={...manual,docs:[{name:'synthetic-guide.txt',pages:['Table 7: Code Description Root Cause X10 Sensor Mismatch. Telephone Instructions 1. Consult the approved checklist. 2. Document the result.']}]};
+ const html=vm.runInContext('repairGuidance',context)(d,{code:'X10',rule:{severity:'error'}});
+ assert.match(html,/Traducir pautas al español/);
+ assert.match(html,/translation-fallback" hidden/);
+ assert.match(html,/Texto original completo/);
+ assert.match(html,/Consultar|Consult the approved checklist/);
+});
+test('recognized repair phrases can be shown locally without browser AI',()=>{
+ const d={...manual,docs:[{name:'synthetic-guide.txt',pages:['Table 7: Code Description Root Cause X10 Sensor Mismatch. Telephone Instructions 1. Record the error code.']}]};
+ const html=vm.runInContext('repairGuidance',context)(d,{code:'X10',rule:{severity:'error'}});
+ assert.match(html,/translation-known" hidden/);
+ assert.match(html,/Registrar el código de error/);
+ assert.match(html,/Record the error code/);
+});
+test('translation handoff preserves original and does not send anything automatically',()=>{
+ const p=vm.runInContext('translationPrompt',context)('1. Do not remove <cover>.\n2. If the warning persists, consult the manufacturer.');
+ assert.match(p,/negaciones, condiciones y advertencias/);
+ assert.match(p,/No añadas pautas/);
+ assert.match(p,/1\. Do not remove <cover>/);
+ const html=vm.runInContext('translationControls',context)('Traducir');
+ assert.match(html,/Mostrar traducción en la app/);
+ assert.match(html,/No se envía nada automáticamente/);
+ assert.match(html,/href="https:\/\/chatgpt\.com\/" target="_blank" rel="noopener noreferrer"/);
+});
+test('manual extract translation button no longer depends on browser API',()=>{
+ const html=vm.runInContext('formatManualHit',context)({name:'demo',page:1,body:'X10 Example',text:'X10 Example'},{code:'X10'});
+ assert.match(html,/Traducir el extracto al español/);
+ assert.match(html,/Ver texto original/);
+});

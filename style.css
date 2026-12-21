@@ -58,3 +58,13 @@
 .ai-open{display:inline-flex;align-items:center;min-height:44px;background:var(--blue);color:#fff;border:1px solid var(--blue);border-radius:8px;padding:10px;text-decoration:none;font-weight:650}
 .ai-open:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 @media print{.ai-consultation{display:none!important}}
+
+/* v4.10: translation remains reachable on mobile browsers without built-in AI. */
+.translation-fallback{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.translation-fallback[hidden],.translation-known[hidden]{display:none!important}
+.translation-fallback h4{margin:0 0 8px}
+.translation-fallback textarea{width:100%;font-size:16px}
+.translation-privacy,.translation-copy-status{font-size:.875rem;color:var(--muted)}
+.translation-fallback .ai-actions{align-items:stretch}
+@media(max-width:520px){.translation-fallback .ai-actions>*{width:100%;justify-content:center}.translate-local{width:100%}}
+@media print{.translation-fallback{display:none!important}}

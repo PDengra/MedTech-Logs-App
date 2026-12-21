@@ -1,4 +1,4 @@
-# MedTech Logs App · v4.9 beta
+# MedTech Logs App · v4.10 beta
 
 Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
@@ -53,6 +53,10 @@ Los extractos de tablas numeradas se delimitan en cada página. Los resúmenes l
 
 En tablas con horas legibles a la izquierda de TYPE se vuelve a leer cada celda por separado. La descripción de conexión se conserva como evidencia de la pantalla, sin copiar el identificador ni el tipo del accesorio al código. Cuando faltan las referencias de posición se conserva la lectura de columna o de pantalla.
 
-## Consulta complementaria con IA (v4.9)
+## Consulta complementaria con IA (v4.10)
 
 En los códigos sin clasificar o los fallos/avisos sin pautas documentadas aparece una sección para revisar una pregunta, copiarla y abrir ChatGPT en una pestaña independiente. Pega y envía la consulta para que ChatGPT busque fuentes de Internet. No requiere clave de API, no ejecuta consultas automáticas y no importa ni valida respuestas. Se incluyen fabricante/modelo, código y una descripción genérica reconocida, nunca los logs completos, datos de pacientes, número de serie, fotografías o manuales. Revisa el texto antes de compartir. Contrasta siempre las fuentes con el procedimiento del fabricante. A1 con el texto explícito de recepción de código de Linux sigue sin gravedad confirmada, pero explica ese significado.
+
+## Traducción en móvil (v4.10)
+
+Los botones para traducir pautas y extractos están disponibles incluso en navegadores sin Translator. Si todas las frases se reconocen se muestra una traducción local; si el navegador permite IA local se intenta traducir el original completo. Si no está disponible o falla, se ofrece copiar una consulta de traducción, abrir ChatGPT y pegar manualmente su respuesta para verla en la tarjeta durante el análisis. No se envía ningún texto automáticamente: comparte solo extractos autorizados y comprueba la traducción con el original.
