@@ -758,7 +758,7 @@ function workerRepairTranslation(steps,progress,block){
    repairActive=null;err?reject(err):resolve(result);
   };
   try{
-   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=413',{type:'module'});
+   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=414',{type:'module'});
    repairActive={block,cancel:()=>finish(Error('Traducción cancelada.'))};
    timer=setTimeout(()=>finish(Error('Tiempo de traducción agotado.')),240000);
    repairWorker.onerror=()=>finish(Error('El motor de traducción no se pudo iniciar.'));
@@ -933,7 +933,7 @@ if(!state.devices.includes(target))throw Error('El equipo cambió. Vuelve a aña
 const previous=state.active;
 target.docs.push({id:id(),name:f.name,pages,original});state.active=target.id;
 try{await save()}catch(err){target.docs.pop();state.active=previous;throw err}
-$('device').value=target.id;activate();$('manual').value='';if(!pages.some(p=>p.trim()))alert('El documento no tiene texto extraíble. Se necesita OCR o una copia con texto.');else status('Manual indexado: '+pages.length+' páginas. Se consultará automáticamente en los próximos análisis.')});action('search',async()=>{$('hits').innerHTML=refs(device(true),required(v('query'))).map(x=>`<article><small>${e(x.name)} · pág. ${x.page}</small><pre>${e(x.text)}</pre></article>`).join('')||'Sin coincidencias'});let selectedPhoto=null,photoURL=null,ocrBusy=false;
+$('device').value=target.id;activate();$('manual').value='';if(!pages.some(p=>p.trim()))alert('El documento no tiene texto extraíble. Se necesita OCR o una copia con texto.');else status('Manual indexado: '+pages.length+' páginas. Se consultará automáticamente en los próximos análisis.')});action('search',async()=>{$('hits').innerHTML=refs(device(true),required(v('query'))).map(x=>`<article><small>${e(x.name)} · pág. ${x.page}</small><pre>${e(x.text)}</pre></article>`).join('')||'Sin coincidencias'});let selectedPhoto=null,ocrBusy=false;
 let cancelOcr=null;
 async function recognizePhoto(append=false){
  if(ocrBusy||!state)return;
@@ -977,14 +977,14 @@ async function recognizePhoto(append=false){
   for(const k of ['ocr','clearphoto','run','demo','camera','photo','device']){const el=$(k);if(el)el.disabled=false}
  }
 }
-function selectPhoto(input){const f=input.files[0];if(!f)return;selectedPhoto=f;input.value='';if(photoURL)URL.revokeObjectURL(photoURL);photoURL=URL.createObjectURL(f);const p=$('preview');p.src=photoURL;p.hidden=false;p.style.display='block';recognizePhoto(true)}
+function selectPhoto(input){const f=input.files[0];if(!f)return;selectedPhoto=f;input.value='';$('photoFilename').textContent=f.name||'Fotografía';$('photoAttachment').hidden=false;recognizePhoto(true)}
 
 
 $('cancelocr').onclick=()=>cancelOcr?.();
 $('camera').onchange=()=>selectPhoto($('camera'));
 $('photo').onchange=()=>selectPhoto($('photo'));
 $('ocr').onclick=()=>{if(v('logText').trim()&&!confirm('¿Reemplazar el texto actual por el OCR de la última imagen?'))return;recognizePhoto(false)};
-$('clearphoto').onclick=()=>{if(!confirm('¿Limpiar las capturas y el texto de análisis actual?'))return;$('codeReview').replaceChildren();$('result').replaceChildren();report=null;selectedPhoto=null;$('second').hidden=true;$('alternative').value='';if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;$('preview').removeAttribute('src');$('preview').hidden=true;$('preview').style.display='none';$('logText').value='';$('photostatus').textContent='Listo para fotografiar.'};
+$('clearphoto').onclick=()=>{if(!confirm('¿Limpiar las capturas y el texto de análisis actual?'))return;$('codeReview').replaceChildren();$('result').replaceChildren();report=null;selectedPhoto=null;$('second').hidden=true;$('alternative').value='';$('photoAttachment').hidden=true;$('photoFilename').textContent='';$('logText').value='';$('photostatus').textContent='Listo para fotografiar.'};
 action('persist',async()=>{alert(await navigator.storage?.persist?.()?'Persistencia concedida':'No concedida. Exporta copias de seguridad regularmente.')});action('backup',async()=>download('medtech-copia.json',JSON.stringify(state)));action('restore',async()=>{const f=$('restorefile').files[0];if(!f)throw Error('Selecciona copia');const s=JSON.parse(await f.text());if(!Array.isArray(s.devices)||!s.devices.length||!Array.isArray(s.history)||!s.glossary||!s.devices.every(d=>typeof d.id==='string'&&d.rules&&Array.isArray(d.docs)&&Array.isArray(d.cases)&&Array.isArray(d.samples)))throw Error('Copia incompatible');if(confirm('¿Reemplazar todos los datos locales?')){state=s;await save();refresh()}});action('addterm',async()=>{state.glossary[required(v('term'))]=required(v('translation'));await save()});$('theme').value=localStorage.getItem('theme')||'dark';document.documentElement.dataset.theme=v('theme');$('theme').onchange=()=>{document.documentElement.dataset.theme=v('theme');localStorage.setItem('theme',v('theme'))};function openManual(doc){if(!doc?.original)throw Error('El archivo original no está disponible. Vuelve a adjuntarlo.');const bytes=atob(doc.original.split(',')[1]||'');const arr=new Uint8Array(bytes.length);for(let i=0;i<bytes.length;i++)arr[i]=bytes.charCodeAt(i);const type=/\.pdf$/i.test(doc.name)?'application/pdf':'text/plain';const url=URL.createObjectURL(new Blob([arr],{type}));const link=document.createElement('a');link.href=url;link.download=doc.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);status('Manual abierto o descargado. En iPhone, consulta Descargas / Archivos.');}
 document.addEventListener('toggle',ev=>{if(ev.target.matches?.('.log-details'))autoTranslateCard(ev.target)},true);
 const repairPref=$('autoRepairTranslation');if(repairPref){repairPref.checked=repairTranslationsEnabled();repairPref.onchange=()=>{try{localStorage.setItem('medtech-auto-repair-translation',repairPref.checked?'yes':'no')}catch{};if(repairPref.checked)document.querySelectorAll('.log-details[open]').forEach(autoTranslateCard);else document.querySelectorAll('.repair-group[data-repair-translation]').forEach(cancelRepairTranslation)}}

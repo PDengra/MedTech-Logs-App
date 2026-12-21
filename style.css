@@ -83,3 +83,11 @@
 .log-text-drawer>label,.log-text-drawer>small{margin:12px 14px}
 .log-text-drawer textarea{width:100%;font-size:16px}
 @media print{.log-text-drawer{display:none!important}}
+
+/* v4.14: compact confirmation, no full photograph preview. */
+.photo-file{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--sev-info,var(--line));border-radius:8px;margin:6px 0;background:var(--bg);color:var(--sev-info,var(--text))}
+.photo-file[hidden]{display:none!important}
+.photo-file-check{font-weight:750;font-size:1.2rem;flex-shrink:0}
+.photo-file>div{min-width:0}
+.photo-file small{overflow-wrap:anywhere;word-break:normal;color:var(--muted)}
+@media print{.photo-file{display:none!important}}

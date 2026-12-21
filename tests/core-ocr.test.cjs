@@ -242,3 +242,14 @@ test('log text editor is nested in a closed-by-default native disclosure',()=>{
  assert.match(match[0],/<textarea id="logText"/);
  assert.match(source,/if\(v\('logText'\)\.trim\(\)\)sources\.push/);
 });
+
+test('photo attachment badge replaces the preview without removing the OCR source file',()=>{
+ const html=fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8');
+ assert.match(html,/id="photoAttachment"[^>]*hidden/);
+ assert.match(html,/Fichero añadido/);
+ assert.match(html,/id="photoFilename"/);
+ assert.doesNotMatch(html,/<img id="preview"/);
+ assert.match(source,/selectedPhoto=f;input\.value='';\$\('photoFilename'\)\.textContent=f\.name/);
+ assert.match(source,/createImageBitmap\(selectedPhoto\)/);
+ assert.match(source,/\$\('photoAttachment'\)\.hidden=true;\$\('photoFilename'\)\.textContent=''/);
+});
