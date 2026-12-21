@@ -366,6 +366,27 @@ function rotateOcrSource(img,angle){
  ctx.translate(c.width/2,c.height/2);ctx.rotate(rad);ctx.drawImage(img,-w/2,-h/2,w,h);return c;
 }
 
+let cvLoading;
+function loadOpenCV(){
+ if(!cvLoading)cvLoading=new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error('Tiempo de carga OpenCV agotado')),20000);
+  const ready=async()=>{try{const lib=await window.cv;if(lib?.Mat){clearTimeout(timer);resolve(lib);}else if(lib){lib.onRuntimeInitialized=()=>{clearTimeout(timer);resolve(lib)};}else throw Error('OpenCV no disponible');}catch(e){clearTimeout(timer);reject(e)}};
+  if(window.cv){ready();return;}
+  const script=document.createElement('script');script.src='https://docs.opencv.org/4.10.0/opencv.js';script.async=true;script.onload=ready;script.onerror=()=>{clearTimeout(timer);reject(Error('No se pudo cargar OpenCV'))};document.head.append(script);
+ }).catch(e=>{cvLoading=null;throw e});
+ return cvLoading;
+}
+async function cvScreen(img){
+ const cv=await loadOpenCV(),c=document.createElement('canvas'),f=Math.min(2,2600/Math.max(img.width,img.height));
+ c.width=Math.max(1,Math.round(img.width*f));c.height=Math.max(1,Math.round(img.height*f));c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ const src=cv.imread(c),gray=new cv.Mat(),smooth=new cv.Mat(),out=new cv.Mat();
+ try{cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);cv.GaussianBlur(gray,smooth,new cv.Size(5,3),0,0,cv.BORDER_DEFAULT);cv.adaptiveThreshold(smooth,out,255,cv.ADAPTIVE_THRESH_GAUSSIAN_C,cv.THRESH_BINARY,31,9);cv.imshow(c,out);return c;}finally{src.delete();gray.delete();smooth.delete();out.delete();}
+}
+async function nativeScreen(img){
+ if(!('TextDetector' in window))return null;
+ const detector=new window.TextDetector(),items=await detector.detect(img);
+ return items.sort((a,b)=>a.boundingBox.y-b.boundingBox.y||a.boundingBox.x-b.boundingBox.x).map(x=>x.rawValue).join('\n');
+}
 async function scanScreen(worker,img,d,alreadyRotated=false){
  const scale=Math.min(2,2600/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');
@@ -447,6 +468,14 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
   }
  }catch(err){changes.push('Lectura adicional incompleta: '+(err?.message||'error OCR'));}
  
+ try{
+ const enhanced=await cvScreen(img);await worker.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'});
+ const result=(await worker.recognize(enhanced)).data;
+ const candidate=result.text.trim();
+ if(candidate&&(!full||(quality(result)>bestConfidence+5&&candidate.length>=full.length*.75))){alt=[alt,full].filter(Boolean).join('\n\n');full=candidate;bestConfidence=quality(result);changes.push('Lectura OpenCV seleccionada');}
+ else if(candidate&&candidate!==full)alt=[alt,candidate].filter(Boolean).join('\n\n');
+ }catch(e){changes.push('OpenCV no disponible: '+e.message);}
+ try{const native=await nativeScreen(img);if(native&&native!==full){alt=[alt,native].filter(Boolean).join('\n\n');changes.push('Lectura independiente del navegador disponible para revisión');}}catch(e){changes.push('Motor nativo no disponible: '+e.message);}
  if(!full){const options=alt.split('\n\n').filter(t=>t.trim());full=options.shift()||column;alt=options.join('\n\n');}
  alt=[...new Set(alt.split('\n\n').filter(t=>t.trim()&&t.trim()!==full.trim()))].join('\n\n');
  if(column){
