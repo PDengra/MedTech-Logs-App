@@ -182,7 +182,6 @@ function offerReview(input,d){
   const raw=m[1].toUpperCase();
   if(seen.has(raw)||!digitOptions(raw).length)continue;
   seen.add(raw);
-  if(documented(d,raw))continue;
   for(const code of digitOptions(raw)){
    if(!documented(d,code))continue;
    const rule=d.rules[code]||documentRule(d,{code});
@@ -267,6 +266,40 @@ function timedRows(first,box){
   return {y,connected};
  });
 }
+
+// OCR multivariante: preservar proporciones y contrastar polaridad.
+function ocrCellVariant(img,rect,mode){
+ const [x,y,w,h]=rect, c=document.createElement('canvas');
+ const factor=Math.min(5,Math.max(1,100/h),640/w);
+ const pad=16, cw=Math.max(1,Math.round(w*factor)),ch=Math.max(1,Math.round(h*factor));
+ c.width=cw+2*pad;c.height=ch+2*pad;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+ ctx.drawImage(img,x,y,w,h,pad,pad,cw,ch);
+ const p=ctx.getImageData(pad,pad,cw,ch),a=p.data,hist=new Uint32Array(256);
+ for(let i=0;i<a.length;i+=4){const g=(a[i]+2*a[i+1]+a[i+2])>>2;hist[g]++;a[i]=a[i+1]=a[i+2]=g;}
+ let lo=0,hi=255,n=0;const limit=cw*ch*.02;
+ while(lo<255&&(n+=hist[lo])<limit)lo++;
+ n=0;while(hi>lo&&(n+=hist[hi])<limit)hi--;
+ const invert=mode===2;
+ for(let i=0;i<a.length;i+=4){let g=Math.max(0,Math.min(255,255*(a[i]-lo)/Math.max(1,hi-lo)));if(invert)g=255-g;a[i]=a[i+1]=a[i+2]=g;}
+ if(mode===1)cleanScreen(a,cw,ch,18);
+ ctx.putImageData(p,pad,pad);return c;
+}
+async function cellConsensus(worker,img,rect){
+ const votes=new Map();
+ for(const mode of [0,1,2]){
+  const result=(await worker.recognize(ocrCellVariant(img,rect,mode))).data;
+  const line=readColumn(result.text);
+  if(!/^TYPE: [A-Z]{1,3}\d{1,5}$/.test(line))continue;
+  const code=line.slice(6),v=votes.get(code)||{count:0,confidence:0};
+  v.count++;v.confidence+=Number(result.confidence)||0;votes.set(code,v);
+ }
+ const ranked=[...votes].sort((a,b)=>b[1].count-a[1].count||b[1].confidence-a[1].confidence);
+ const best=ranked[0];
+ return {code:best&&best[1].count>=2&&best[1].confidence/best[1].count>=65?best[0]:'',alternatives:ranked.map(x=>x[0])};
+}
+
 async function checkCells(worker,img,scale,box,first,region,zoom,column,d,changes){
  const rows=timedRows(first,box);
  if(!rows.length||rows.length>15)return null;
@@ -282,20 +315,12 @@ async function checkCells(worker,img,scale,box,first,region,zoom,column,d,change
   const old=index<0?'':lines[index].slice(6);
   let code=old;
   if(old!=='##'){
-   const cell=document.createElement('canvas');
-   cell.width=368;cell.height=176;
-   cell.getContext('2d').drawImage(img,left/scale,(row.y-width*.26)/scale,width/scale,width*.48/scale,0,0,368,176);
-   const one=readColumn((await worker.recognize(cell)).data.text);
-   const single=/^TYPE: [A-Z]{1,3}\d{1,5}$/.test(one)?one.slice(6):'';
-   const normalized=single.replace(/^([A-Z])O(?=\d)/,(_,prefix)=>prefix+'0');
-   if(normalized!==single&&(!old||old===single)&&!documented(d,single)&&documented(d,normalized)){
-    code=normalized;
-    edits.push(single+' → '+code+' (cero contrastado con la referencia local)');
-   }else if(single&&(!old||(!documented(d,old)&&single!==old&&
-    (documented(d,single)||old.replace(/^([A-Z])O(?=\d)/,(_,prefix)=>prefix+'0')===single||(single.length===old.length+1&&single.replace(/^([A-Z]+)0/,'$1')===old))))){
-    code=single;
-    edits.push((old||'Fila recuperada')+' → '+code+' (celda individual)');
-   }
+   const result=await cellConsensus(worker,img,[left/scale,(row.y-width*.26)/scale,width/scale,width*.48/scale]);
+   const single=result.code;
+   if(single&&(!old||single===old)){code=single;if(!old)edits.push('Fila recuperada: '+single+' (consenso OCR)');}
+   else if(single&&single!==old){edits.push('Lecturas discrepantes '+old+' / '+single+' (verificar fotografía)');}
+   else if(result.alternatives.some(c=>c!==old)){edits.push('Celda dudosa '+[old,...result.alternatives].filter(Boolean).join(' / ')+' (verificar fotografía)');}
+
   }
   if(!code)return null;
   out.push('TYPE: '+code+(row.connected&&code!=='##'?' | Helmet Connected':''));
@@ -304,7 +329,7 @@ async function checkCells(worker,img,scale,box,first,region,zoom,column,d,change
  return out.join('\n');
 }
 async function scanScreen(worker,img,d){
- const scale=Math.min(1,2100/Math.max(img.width,img.height));
+ const scale=Math.min(2,2600/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');
  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
  const w=canvas.width,h=canvas.height,ctx=canvas.getContext('2d',{willReadFrequently:true});
