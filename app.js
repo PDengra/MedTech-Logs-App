@@ -59,8 +59,11 @@ function cleanScreen(data,w,h,threshold=32){
   data[k]=data[k+1]=data[k+2]=mean(x,y,1)<mean(x,y,15)-threshold?0:255;
  }
 }
+function ocrWords(data){
+ return data.words?.length?data.words:(data.tsv||'').split('\n').map(l=>l.split('\t')).filter(r=>r[0]==='5').map(r=>({text:r[11]||'',bbox:{x0:+r[6],y0:+r[7],x1:+r[6]+ +r[8],y1:+r[7]+ +r[9]}}));
+}
 function typeBox(data,w,h){
- const words=data.words?.length?data.words:(data.tsv||'').split('\n').map(l=>l.split('\t')).filter(r=>r[0]==='5').map(r=>({text:r[11]||'',bbox:{x0:+r[6],y0:+r[7],x1:+r[6]+ +r[8],y1:+r[7]+ +r[9]}}));
+ const words=ocrWords(data);
  const label=words.find(x=>/^(TYPE|TIPO)$/i.test(x.text.trim()));
  if(!label)return null;
  const {x0,y0,x1,y1}=label.bbox, size=x1-x0;
@@ -111,7 +114,7 @@ function offerReview(input,d){
    const rule=d.rules[code]||documentRule(d,{code});
    const btn=document.createElement('button');
    btn.type='button';
-   btn.textContent='Línea '+(index+1)+' · ¿Es '+code+' en vez de '+raw+'? '+rule.title+' · Confirmar y analizar';
+   btn.className='primary';btn.textContent='Línea '+(index+1)+' · ¿Es '+code+' en vez de '+raw+'? '+rule.title+' · Confirmar y analizar';
    btn.onclick=()=>{
     if(input!==v('logText')||device()!==d||ocrBusy)return;
     const updated=lines.slice();
@@ -125,6 +128,60 @@ function offerReview(input,d){
  }
 }
 $('logText').oninput=()=>{$('codeReview').replaceChildren();$('result').replaceChildren();report=null};
+// Mantener la geometría: una descripción de otra fila no puede justificar un cambio.
+function byDescription(column,first,region,box,zoom,d,changes){
+ if(!d.docs?.length||!region)return column;
+ const full=ocrWords(first), rows=column.split('\n');
+ const words=ocrWords(region).filter(w=>/^[A-Z]{1,3}\d{1,5}$/i.test(w.text.trim()));
+ const center=w=>(w.bbox.y0+w.bbox.y1)/2;
+ const right=box[0]+box[2];
+ const fixed=rows.map((line,i)=>{
+  const raw=line.slice(6), options=digitOptions(raw);
+  if(!options.length||documented(d,raw))return line;
+  const matches=words.filter(w=>w.text.trim().toUpperCase()===raw);
+  const which=rows.slice(0,i).filter(s=>s===line).length;
+  let y,height;
+  if(matches.length===rows.filter(s=>s===line).length){
+   const word=matches[which];
+   y=box[1]+center(word)/zoom;
+   height=(word.bbox.y1-word.bbox.y0)/zoom;
+  }else{
+   const anchors=full.filter(w=>w.bbox.x0>=box[0]&&w.bbox.x0<right&&w.bbox.y0>=box[1]&&[raw,...options].includes(w.text.trim().toUpperCase()));
+   if(anchors.length!==1||rows.filter(s=>s===line).length!==1)return line;
+   y=center(anchors[0]);height=anchors[0].bbox.y1-anchors[0].bbox.y0;
+  }
+  const radius=Math.min(box[2]*.32,Math.max(1.3*height,box[2]*.23));
+  const near=full.filter(w=>w.bbox.x0>=right&&Math.abs(center(w)-y)<=radius&&/[a-z]/i.test(w.text)).sort((a,b)=>a.bbox.x0-b.bbox.x0);
+  if(near.length<2||near[0].bbox.x0-right>box[2]*1.3)return line;
+  const phrases=near.filter(w=>w.bbox.x0-right<box[2]*1.3).map(start=>
+   near.filter(w=>Math.abs(center(w)-center(start))<=height*.55).slice(0,6).map(w=>w.text.toLowerCase().replace(/[^a-z]/g,'')));
+  const found=[];
+  for(const code of options){
+   for(const hit of manualEvidence(d,{code})){
+    const parts=hit.text.split(new RegExp('(?:^|[^a-z0-9])'+code+'(?![a-z0-9])','i'));
+    if(parts.length!==2||!/(?:root\s+cause|displayed\s+message|malfunction)/i.test(parts[0]))continue;
+    const title=parts[1].trim().replace(/ Note:/i,'•').split(/[\uE000-\uF8FF•■▪:|\n]/)[0].trim();
+    const tokens=title.toLowerCase().split(/\s+/);
+    if(tokens.length<2||tokens.length>6||!phrases.some(phrase=>tokens.every((t,k)=>t===phrase[k]&&/^[a-z]+$/.test(t))))continue;
+    found.push({code,title,page:hit.page});
+   }
+  }
+  if(found.length!==1)return line;
+  const hit=found[0];
+  // Descartar títulos que también identifican otro código del mismo manual.
+  const key=hit.title.toUpperCase().replace(/\s+/g,' ');
+  for(const doc of d.docs)for(const page of doc.pages){
+   const normalized=String(page||'').toUpperCase().replace(/\s+/g,' ');
+   if(!normalized.includes(key))continue;
+   for(const m of normalized.matchAll(/\b([A-Z]{1,3}\d{1,5}) /g)){
+    if(m[1]!==hit.code&&normalized.startsWith(key,m.index+m[0].length))return line;
+   }
+  }
+  changes.push(raw+' → '+hit.code+' ('+hit.title+', pág. '+hit.page+')');
+  return 'TYPE: '+hit.code;
+ });
+ return fixed.join('\n');
+}
 async function scanScreen(worker,img,d){
  const scale=Math.min(1,2100/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');
@@ -145,7 +202,9 @@ async function scanScreen(worker,img,d){
    crop.width=Math.round(box[2]*zoom);crop.height=Math.round(box[3]*zoom);
    crop.getContext('2d').drawImage(canvas,...box,0,0,crop.width,crop.height);
    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#'});
-   column=readColumn((await worker.recognize(crop)).data.text);
+   const region=(await worker.recognize(crop,{}, {text:true,tsv:true,blocks:true})).data;
+   column=readColumn(region.text);
+   column=byDescription(column,first,region,box,crop.height/box[3],d,changes);
    const uncertain=column.split('\n').some(row=>digitOptions(row.slice(6)).length&&!documented(d,row.slice(6)));
    if(uncertain){
     const attempts=[];
@@ -172,7 +231,7 @@ async function scanScreen(worker,img,d){
  const score=text=>Core.analyze([{name:'OCR',text}],d).results.filter(x=>Object.hasOwn(d.rules,x.code)||manualEvidence(d,x).length).length;
  if(!full||score(alt)>score(full))[full,alt]=[alt,full];
  if(/\d/.test(column)){
-  if(score(column)>=score(full))return {text:column,other:full,changes};
+  if(changes.length||score(column)>=score(full))return {text:column,other:full,changes};
   alt=column;
  }
  return {text:full,other:alt};
@@ -303,7 +362,7 @@ async function recognizePhoto(append=false){
  const analysis=withManual(Core.analyze([{name:'Texto de las capturas',text:input}],d),d);
  offerReview(input,d);
  render({...analysis,photo:true,suggestions:Core.candidates(input,d.rules),serial:v('serial'),label:d.maker+' '+d.model});
- $('photostatus').textContent=(scan.changes?.length?'Lecturas revisadas por coincidencia de dos pasadas y referencia local: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
+ $('photostatus').textContent=(scan.changes?.length?'OCR corregido con apoyo del manual o las fichas locales: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
  status('OCR completado · revisa el informe provisional');
  }catch(err){$('photostatus').textContent='Error OCR: '+err.message;status($('photostatus').textContent)}
  finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo','camera','photo']){const el=$(k);if(el)el.disabled=false}}

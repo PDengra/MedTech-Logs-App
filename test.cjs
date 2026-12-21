@@ -55,3 +55,11 @@ assert.equal(voting(original,[alternative,alternative],{rules:{},docs:[]},[]),or
 assert.equal(voting(original,[alternative,alternative],{rules:{Z32:{},Z92:{}},docs:[]},[]),original);
 assert.equal(voting(original,[alternative,'TYPE: Z92'],local,[]),original);
 assert.equal(vm.runInContext("documentRule({docs:[{name:'mock',pages:['Code Root Cause Z92 Power Loss']}]},{code:'Z92'}).title",ctx),'Pérdida de alimentación eléctrica');
+const reconcile=vm.runInContext('byDescription',ctx);
+const word=(text,x,y)=>({text,bbox:{x0:x,x1:x+30,y0:y,y1:y+20}});
+const lookup={docs:[{name:'mock',pages:['Code Root Cause Z92 Motor Fault • Example']}],rules:{}};
+const rowTest=(y,d=lookup)=>reconcile('TYPE: Z32',{words:[word('Motor',252,y),word('Fault:',332,y),word('Next',250,y+36)]},{words:[word('Z32',20,90)]},[100,200,100,900],1,d,[]);
+assert.equal(rowTest(274),'TYPE: Z92');
+assert.equal(rowTest(375),'TYPE: Z32');
+assert.equal(rowTest(274,{...lookup,rules:{Z32:{}}}),'TYPE: Z32');
+assert.equal(rowTest(274,{rules:{},docs:[...lookup.docs,{pages:['Z91 Motor Fault']}] }),'TYPE: Z32');
