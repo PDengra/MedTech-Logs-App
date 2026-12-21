@@ -335,7 +335,36 @@ async function checkCells(worker,img,scale,box,first,region,zoom,column,d,change
  changes.push(...edits);
  return out.join('\n');
 }
-async function scanScreen(worker,img,d){
+
+// Estimate small skew from horizontal text projections, without changing source pixels.
+function estimateSkew(canvas){
+ const c=document.createElement('canvas'),f=Math.min(1,600/canvas.width,600/canvas.height);
+ c.width=Math.max(1,Math.round(canvas.width*f));c.height=Math.max(1,Math.round(canvas.height*f));
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(canvas,0,0,c.width,c.height);
+ const w=c.width,h=c.height,a=ctx.getImageData(0,0,w,h).data,points=[];
+ for(let y=2;y<h-2;y+=2)for(let x=2;x<w-2;x+=2){
+  const i=4*(y*w+x);if(a[i]<80)points.push([x-w/2,y-h/2]);
+ }
+ if(points.length<100||points.length>w*h*.16)return 0;
+ function score(deg){
+  const rad=deg*Math.PI/180,bins=new Float64Array(h+w+4),sin=Math.sin(rad),cos=Math.cos(rad);
+  for(const [x,y] of points)bins[Math.round(y*cos+x*sin+(h+w)/2)]++;
+  return bins.reduce((sum,n)=>sum+n*n,0);
+ }
+ const base=score(0);let best=base,angle=0;
+ for(let deg=-8;deg<=8;deg+=.5){const value=score(deg);if(value>best){best=value;angle=deg;}}
+ return best>base*1.12?angle:0;
+}
+function rotateOcrSource(img,angle){
+ const c=document.createElement('canvas'),rad=angle*Math.PI/180;
+ const f=Math.min(1,2600/Math.max(img.width,img.height)),w=img.width*f,h=img.height*f;
+ c.width=Math.ceil(Math.abs(w*Math.cos(rad))+Math.abs(h*Math.sin(rad)));
+ c.height=Math.ceil(Math.abs(w*Math.sin(rad))+Math.abs(h*Math.cos(rad)));
+ const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+ ctx.translate(c.width/2,c.height/2);ctx.rotate(rad);ctx.drawImage(img,-w/2,-h/2,w,h);return c;
+}
+
+async function scanScreen(worker,img,d,alreadyRotated=false){
  const scale=Math.min(2,2600/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');
  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
@@ -345,6 +374,13 @@ async function scanScreen(worker,img,d){
  cleanScreen(pixels.data,w,h);
  ctx.putImageData(pixels,0,0);
  await worker.setParameters({tessedit_pageseg_mode:'6'});
+ const skew=alreadyRotated?0:estimateSkew(canvas);
+ if(skew){
+  const rotated=rotateOcrSource(img,skew);
+  const corrected=await scanScreen(worker,rotated,d,true);
+  corrected.changes=[...(corrected.changes||[]),'Inclinación estimada: '+skew+'°'];
+  return corrected;
+ }
  let first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
  ctx.drawImage(img,0,0,w,h);
  const original=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
