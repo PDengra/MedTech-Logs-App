@@ -377,13 +377,14 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
  await worker.setParameters({tessedit_pageseg_mode:'6'});
  const skew=alreadyRotated?0:estimateSkew(canvas);
  let first=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
+ const binary=first;
  ctx.drawImage(img,0,0,w,h);
  const original=(await worker.recognize(canvas,{}, {text:true,blocks:true,tsv:true})).data;
  const quality=a=>Number(a.confidence)||0;
  if(!first.text.trim()||(original.text.trim()&&quality(original)>quality(first)+5))first=original;
  ctx.putImageData(pixels,0,0);
  const changes=[];
- let full=first.text.trim(),alt=original.text.trim(),column='',aligned=false;
+ let full=first.text.trim(),alt=[...new Set([original.text.trim(),binary.text.trim()].filter(t=>t&&t!==first.text.trim()))].join('\n\n'),column='',aligned=false;
  if(skew){
   const rotated=rotateOcrSource(img,skew);
   const corrected=(await worker.recognize(rotated)).data;
@@ -431,7 +432,15 @@ async function scanScreen(worker,img,d,alreadyRotated=false){
    await worker.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'});
    ctx.drawImage(img,0,0,w,h);
    await worker.setParameters({tessedit_pageseg_mode:'11'});
-   const sparse=(await worker.recognize(canvas)).data.text.trim();
+   const sparseResult=(await worker.recognize(canvas)).data;
+   const sparse=sparseResult.text.trim();
+   const inverted=document.createElement('canvas');inverted.width=w;inverted.height=h;
+   const ic=inverted.getContext('2d',{willReadFrequently:true});ic.drawImage(img,0,0,w,h);
+   const ip=ic.getImageData(0,0,w,h);for(let i=0;i<ip.data.length;i+=4){ip.data[i]=255-ip.data[i];ip.data[i+1]=255-ip.data[i+1];ip.data[i+2]=255-ip.data[i+2];}ic.putImageData(ip,0,0);
+   await worker.setParameters({tessedit_pageseg_mode:'6'});
+   const inverse=(await worker.recognize(inverted)).data;
+   if(inverse.text.trim()&&quality(inverse)>Math.max(quality(first),quality(sparseResult))+8&&inverse.text.trim().length>=full.length*.75){alt=[alt,full].filter(Boolean).join('\n\n');full=inverse.text.trim();changes.push('Lectura de pantalla invertida seleccionada por confianza OCR');}
+   else if(inverse.text.trim()&&inverse.text.trim()!==full)alt=[alt,inverse.text.trim()].filter(Boolean).join('\n\n');
    alt=[...new Set([alt,sparse].filter(t=>t&&t!==full))].join('\n\n');
   }
  }catch(err){changes.push('Lectura adicional incompleta: '+(err?.message||'error OCR'));}
