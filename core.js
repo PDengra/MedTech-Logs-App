@@ -1,6 +1,6 @@
 (function(g){const glossary={error:'error',warning:'advertencia',failure:'fallo',temperature:'temperatura','power supply':'fuente de alimentación'};const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');function translate(s,extra={}){for(const [a,b] of Object.entries({...glossary,...extra}).sort((a,b)=>b[0].length-a[0].length))s=s.replace(new RegExp(escape(a),'gi'),()=>b);return s}
 const warning=/\b(?:errors?|err|warn(?:ing)?|fatal|fault|failure|failed|critical|alarma|alarm|fallos?|advertencia|timeout|exception|overheat|cr[ií]tico)\b/i;
-const field=/^(?:type|tipo|event code|error code|code|c[oó]digo(?: de (?:error|evento))?)$/i;
+const field=/^(?:type|tipo|event code|error code|fault code|alarm code|code|error|fault|alarm|c[oó]digo(?: de (?:error|evento))?)$/i;
 function cells(line,sep){
  const parts=[];let value='',quoted=false;
  for(let i=0;i<line.length;i++){
@@ -28,7 +28,7 @@ function candidates(text,rules){
 function analyze(sources,device){
  let lines=0,unknown=0,examples=[],preview=[],items=new Map(),unmatched=0;
  const rules=device.rules||{},keys=Object.keys(rules);
- const pat=keys.length?new RegExp('(?<![\\w.-])(?:'+keys.map(escape).join('|')+')(?![\\w.-])','gi'):null;
+ const pat=keys.length?new RegExp('(?<![\\w.-])(?:'+keys.sort((a,b)=>b.length-a.length).map(escape).join('|')+')(?![\\w.-])','gi'):null;
  for(const {name,text} of sources){
   let header=null,number=0;
   for(const line of text.split(/\r\n?|\n/)){
@@ -51,12 +51,12 @@ function analyze(sources,device){
    const codes=new Map();
    function add(raw,explicit=false){
     const code=raw.toUpperCase().replace(/^([A-Z]{1,4})\s+(?=\d)/,'$1');
-    if(!Object.hasOwn(rules,code)&&((!explicit&&/^(?:COM|USB|V|IP|ID|CH)\d+$/.test(code))||!/^[A-Z0-9][A-Z0-9_.-]{0,31}$/.test(code)||(!explicit&&!/\d/.test(code))||/^(INFO|ERROR|WARN|WARNING|DEBUG|FATAL|CRITICAL|NONE|NULL|OK)$/.test(code)))return;
+    if(!Object.hasOwn(rules,code)&&((!explicit&&/^(?:COM|USB|V|IP|ID|CH)\d+$/.test(code))||!/^(?:##|#?[A-Z0-9][A-Z0-9_.:/+#-]{0,39})$/.test(code)||(!explicit&&!/\d/.test(code))||/^(INFO|ERROR|WARN|WARNING|DEBUG|FATAL|CRITICAL|NONE|NULL|OK)$/.test(code)))return;
     if(!codes.has(code))codes.set(code,/\s/.test(raw));
    }
    const column=header?cells(clean,header.sep)[header.index]:'';
-   if(column&&(/\d/.test(column)||Object.hasOwn(rules,column.toUpperCase())))add(column,true);
-   for(const m of clean.matchAll(/\b(event\s*code|error\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[\w.-]{1,32})(?![\w.-])/gi))add(m[2],!/^(type|tipo)$/i.test(m[1]));
+   if(column)add(column,true);
+   for(const m of clean.matchAll(/\b(event\s*code|error\s*code|fault\s*code|alarm\s*code|code|c[oó]digo(?: de (?:error|evento))?|type|tipo)["']?\s*[:=]\s*["']?([a-z]{1,4}\s+\d{1,5}|[#\w.:/+\-]{1,40})(?![#\w.:/+\-])/gi))add(m[2],true);
    if(!codes.size){
     for(const m of clean.matchAll(/(?:^|[\s|,;:])([A-Z]\s+\d{2,4})(?![\w.-])/gi)){
      if(Object.hasOwn(rules,m[1].toUpperCase().replace(/\s/g,'')))add(m[1]);
