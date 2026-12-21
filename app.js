@@ -149,7 +149,7 @@ async function scanScreen(worker,img,d){
    const uncertain=column.split('\n').some(row=>digitOptions(row.slice(6)).length&&!documented(d,row.slice(6)));
    if(uncertain){
     const attempts=[];
-    for(const threshold of [22,42]){
+    for(const threshold of [22,38]){
      ctx.drawImage(img,0,0,w,h);
      const [left,top,cw,ch]=box;
      const part=ctx.getImageData(left,top,cw,ch);
