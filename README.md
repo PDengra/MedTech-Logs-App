@@ -1,4 +1,4 @@
-# MedTech Logs App · v4.16 beta
+# MedTech Logs App · v4.17 beta
 
 Las tarjetas de error y aviso incluyen pautas de intervención de la ficha técnica local y secciones de procedimiento asociadas al código en el manual indexado, con página, tabla y texto original. Las traducciones disponibles son locales; las instrucciones sin evidencia documental no se inventan. La intervención requiere autorización y comprobación del procedimiento completo.
 
@@ -84,3 +84,7 @@ En Equipos, cada manual indexado tiene un botón Eliminar. La confirmación iden
 ## Detección multimarca sin manual (v4.16)
 
 La lectura de códigos no requiere fichas ni manuales. En tablas con una columna CODE/TYPE explícita, se amplía el recorte de códigos largos respetando las columnas de fecha y descripción. En columnas mixtas, los posibles errores I/1 u O/0 al inicio de un código numérico se proponen para confirmación, no se corrigen automáticamente. Los prefijos explícitos Error:, Fault:, Warning: e Information: permiten clasificar orientativamente un evento; las causas y pautas específicas siguen requiriendo documentación verificable.
+
+## Descripciones de logs en español (v4.17)
+
+La tarjeta muestra la descripción real del registro, no una causa genérica, aunque no exista manual. Las frases completas reconocidas se traducen inmediatamente; el resto se traduce con el mismo motor local opcional que las pautas. Al activarlo, el análisis posterior traduce automáticamente las descripciones. Se conservan el código, gravedad, mensaje original y todas las advertencias. El texto se procesa dentro del dispositivo, sin enviar los logs a una API.

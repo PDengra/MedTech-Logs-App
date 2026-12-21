@@ -287,3 +287,39 @@ test('explicit generic severity labels classify without any manual, not a compon
  assert.deepEqual(summary,{E201:[2,'error'],F032:[1,'error'],W015:[1,'warning'],I004:[1,'info']});
  assert.ok(result.results.every(x=>x.rule.steps.length===0));
 });
+
+test('structured log keeps the original event description independently of manuals',()=>{
+ const r=analyze('TYPE: E201 | Error: control module communication failure\nTYPE: I004 | Information: self-test completed');
+ assert.equal(r.results.find(x=>x.code==='E201').examples[0].description,'Error: control module communication failure');
+ const csv=analyze('DATE;CODE;DESCRIPTION\n2026-12-21;X234;"Warning: fan stopped"');
+ assert.equal(csv.results[0].examples[0].description,'Warning: fan stopped');
+ const unscoped=analyze('X123 Y456');
+ assert.ok(unscoped.results.every(x=>!x.examples[0].description));
+});
+test('generic log descriptions have immediate Spanish translations without a manual',()=>{
+ const translate=vm.runInContext('quickLogTranslation',context);
+ assert.equal(translate('Error: control module communication failure'),'Error: fallo de comunicación con el módulo de control');
+ assert.equal(translate('Warning: cooling fan speed below threshold'),'Aviso: velocidad del ventilador de refrigeración por debajo del umbral');
+ assert.equal(translate('Information: self-test completed'),'Información: autocomprobación completada');
+ assert.equal(translate('Fault: internal temperature sensor signal lost'),'Fallo: pérdida de señal del sensor de temperatura interno');
+ assert.equal(translate('Error: arbitrary unrecognized description no power 24 V'),'');
+});
+test('card description is visible without expanding and original is preserved',()=>{
+ const x=analyze('TYPE: E201 | Error: control module communication failure').results[0];
+ const preview=vm.runInContext('descriptionPreview',context)(x);
+ const section=vm.runInContext('logDescriptionSection',context)(x);
+ assert.match(preview,/log-description-preview/);
+ assert.match(preview,/fallo de comunicación con el módulo de control/);
+ assert.match(section,/Texto original/);
+ assert.match(section,/Error: control module communication failure/);
+ assert.match(section,/no un diagnóstico/);
+ assert.equal(vm.runInContext('logDescription',context)({line:'TYPE: E201 | Error: control module communication failure'}),'Error: control module communication failure');
+});
+test('unrecognized messages retain original and offer local translation, not a fictional Spanish summary',()=>{
+ const r=analyze('TYPE: X101 | Error: pressure near the lower limit <raw>');
+ const preview=vm.runInContext('descriptionPreview',context)(r.results[0]);
+ assert.match(preview,/data-translated="no"/);
+ assert.match(preview,/&lt;raw&gt;/);
+ assert.match(vm.runInContext('logTranslationControls',context)(r),/Traducir descripciones al español/);
+ assert.match(vm.runInContext('logTranslationControls',context)(r),/sin manual ni API/);
+});

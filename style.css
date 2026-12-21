@@ -102,3 +102,16 @@
 
 /* v4.16: distinguish unresolved OCR cells from a missing manual. */
 .code-review-title{padding:10px 12px;border:1px solid var(--sev-warning);color:var(--sev-warning);border-radius:8px;font-weight:650}
+
+/* v4.17: the actual event message is visible even with the card closed. */
+.log-description-preview{display:block;color:var(--text);font-size:.87rem;font-weight:450;line-height:1.45;margin-top:4px;overflow-wrap:anywhere}
+.log-description-value[data-translated=no]::before{content:'Original (sin traducir): ';font-size:.80rem;color:var(--muted)}
+.log-description-more{color:var(--muted);font-size:.8rem}
+.log-description-section{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0;background:var(--bg)}
+.log-description-section h3{margin:0 0 8px;font-size:1.03rem}
+.log-description-entry{margin:8px 0}
+.log-description-entry details{padding:7px 10px;margin:5px 0}
+.log-description-entry details p{margin:6px 0}
+.log-translation-controls{margin:8px 0 10px}
+.cancel-log-translation[hidden],.translate-logs[hidden]{display:none!important}
+@media print{.log-translation-controls{display:none!important}}

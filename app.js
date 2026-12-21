@@ -626,8 +626,8 @@ function documentRule(d,x){
 }
 function observationRule(x){
  const list=(x.examples||[]).map(a=>{
-  const match=/^\s*TYPE:\s*[^|]+\|\s*(.+)$/i.exec(a.line);
-  return match?eventMeaning(match[1]):null;
+  const description=logDescription(a);
+  return description?eventMeaning(description):null;
  });
  if(!list.length||!list.every(m=>m&&m.severity===list[0].severity&&m.title===list[0].title))return null;
  return {...list[0],observed:true,source:'Descripción del registro · clasificación orientativa'+(x.count>list.length?' (muestras disponibles)':'')};
@@ -794,7 +794,7 @@ function workerRepairTranslation(steps,progress,block){
    repairActive=null;err?reject(err):resolve(result);
   };
   try{
-   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=416',{type:'module'});
+   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=417',{type:'module'});
    repairActive={block,cancel:()=>finish(Error('Traducción cancelada.'))};
    timer=setTimeout(()=>finish(Error('Tiempo de traducción agotado.')),240000);
    repairWorker.onerror=()=>finish(Error('El motor de traducción no se pudo iniciar.'));
@@ -935,7 +935,113 @@ function severityOverview(r){
  for(const x of r.results){const k=Object.hasOwn(counts,x.rule.severity)?x.rule.severity:'unknown';counts[k]+=x.count}
  return '<div class="severity-grid" aria-label="Eventos por gravedad">'+Object.keys(names).map(k=>'<div class="severity-stat sev-'+k+'"><strong>'+counts[k]+'</strong><span>'+names[k]+'</span></div>').join('')+'</div>';
 }
-function render(r){if(repairActive)repairActive.cancel();const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=`<article class="report-overview"><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p>${severityOverview(r)}<p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card sev-${e(Object.hasOwn({error:1,warning:1,info:1,unknown:1},x.rule.severity)?x.rule.severity:"unknown")}"><details class="log-details"><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}</span><span class="log-count" aria-label="${x.count} registros">×${x.count}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small><p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':x.rule.observed?'<p>Clasificación orientativa a partir del texto leído. Contrasta el código con el manual del equipo antes de intervenir.</p>':x.rule.severity==='unknown'?'<p>Sin validar. Revisar la documentación del equipo.</p>':x.rule.severity==='info'?'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>':''}${repairGuidance(d,x)}${aiConsultation(d,x)}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto y traducción · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));}
+// A description is evidence from the original log, not a diagnosis or a manual lookup.
+function logDescription(sample){
+ if(typeof sample?.description==='string'&&sample.description.trim())return sample.description.trim().slice(0,1200);
+ const m=/^\s*(?:TYPE|TIPO|CODE|C[ÓO]DIGO)\s*:\s*[^|]+\|\s*(.+)$/i.exec(sample?.line||'');
+ return m?m[1].trim().slice(0,1200):'';
+}
+function logDescriptions(x){return [...new Set((x.examples||[]).map(logDescription).filter(Boolean))]}
+// Exact short phrases provide immediate translations, even before an AI
+// model is downloaded. All other descriptions use the local translation engine.
+function quickLogTranslation(text){
+ const value=String(text||'').trim().replace(/\s+/g,' '),m=value.match(/^(error|fault|failure|warning|warn|information|info)\s*:\s*(.+)$/i);
+ const prefix=m?({error:'Error',fault:'Fallo',failure:'Fallo',warning:'Aviso',warn:'Aviso',information:'Información',info:'Información'})[m[1].toLowerCase()]+': ':'';
+ const phrase=(m?m[2]:value).replace(/[.!]$/,'').toLowerCase();
+ const known={
+  'control module communication failure':'fallo de comunicación con el módulo de control',
+  'cooling fan speed below threshold':'velocidad del ventilador de refrigeración por debajo del umbral',
+  'self-test completed':'autocomprobación completada',
+  'internal temperature sensor signal lost':'pérdida de señal del sensor de temperatura interno',
+  'sensor mismatch':'discordancia entre sensores',
+  'power loss':'pérdida de alimentación eléctrica',
+  'helmet connected':'casco conectado',
+  'helmet disconnected':'casco desconectado',
+  'mcu communication failure':'fallo de comunicación con la unidad de control (MCU)',
+  'dam communication failure':'fallo de comunicación con el módulo DAM',
+  'code received from the linux operating system':'código recibido del sistema operativo Linux',
+  'boot':'arranque del sistema',
+  'high coil temperature':'temperatura elevada de la bobina',
+  'maximum coil temperature':'temperatura máxima de la bobina',
+  'low coil temperature':'temperatura baja de la bobina'
+ };
+ if(!Object.hasOwn(known,phrase))return '';
+ const translation=known[phrase];
+ return prefix+ (prefix?translation:translation[0].toUpperCase()+translation.slice(1)) + (/[.!]$/.test(value)?value.slice(-1):'');
+}
+function descriptionTranslation(text){return quickLogTranslation(text)||repairTranslationCache.get(text)||''}
+function descriptionSpan(text,style=''){
+ const translated=descriptionTranslation(text);
+ return '<span class="log-description-value '+e(style)+'" data-log-description="'+e(text)+'" data-translated="'+(translated?'yes':'no')+'">'+e(translated||text)+'</span>';
+}
+function descriptionPreview(x){
+ const list=logDescriptions(x);
+ return list.length?'<span class="log-description-preview">'+descriptionSpan(list[0])+(list.length>1?'<span class="log-description-more"> · '+(list.length-1)+' descripción(es) más</span>':'')+'</span>':'';
+}
+function logDescriptionSection(x){
+ const list=logDescriptions(x);
+ if(!list.length)return '';
+ return '<section class="log-description-section"><h3>Descripción del registro</h3>'+list.map(text=>'<div class="log-description-entry">'+descriptionSpan(text)+'<details><summary>Texto original</summary><p lang="en">'+e(text)+'</p></details></div>').join('')+'<small>Traducción del texto leído, no un diagnóstico ni una pauta de reparación. Verifica los datos con el original.</small></section>';
+}
+function logTranslationControls(r){
+ if(!r.results.some(x=>logDescriptions(x).some(text=>!descriptionTranslation(text))))return '';
+ return '<div class="log-translation-controls"><button type="button" class="translate-logs">Traducir descripciones al español</button> <button type="button" class="cancel-log-translation" hidden>Cancelar traducción</button><small class="log-translation-status" role="status">Usa el traductor local, sin manual ni API. Si el navegador no tiene el motor, la primera activación puede descargar unos 130–150 MB (preferiblemente por Wi-Fi).</small></div>';
+}
+function queueLogTranslations(root){
+ if(!root?.isConnected||['queued','running','done'].includes(root.dataset.logTranslation))return;
+ const control=root.querySelector('.log-translation-controls');if(!control)return;
+ const button=control.querySelector('.translate-logs'),cancel=control.querySelector('.cancel-log-translation'),statusLine=control.querySelector('.log-translation-status'),container=root.closest('#result');
+ const pending=()=>[...container.querySelectorAll('[data-log-description][data-translated="no"]')];
+ const apply=()=>{
+  for(const node of pending()){
+   const translation=descriptionTranslation(node.dataset.logDescription);
+   if(translation){node.textContent=translation;node.dataset.translated='yes'}
+  }
+ };
+ root.dataset.logTranslation='queued';button.disabled=true;cancel.hidden=false;statusLine.textContent='Preparando traducción de descripciones…';
+ const task=async()=>{
+  if(!root.isConnected||root.dataset.logTranslation!=='queued')return;
+  root.dataset.logTranslation='running';
+  try{
+   apply();
+   const sources=[...new Set(pending().map(n=>n.dataset.logDescription))];
+   // Reuse the same serial on-device worker as the repair guidance, in
+   // bounded batches. Never translate codes or entire records remotely.
+   for(let i=0;i<sources.length;i+=12){
+    if(!root.isConnected||root.dataset.logTranslation!=='running')return;
+    const batch=sources.slice(i,i+12);
+    const results=await localRepairTranslation(batch,msg=>{if(root.isConnected)statusLine.textContent=msg.replace('pauta','descripción')},root);
+    if(!root.isConnected)return;
+    if(!Array.isArray(results)||results.length!==batch.length)throw Error('Traducción incompleta.');
+    for(let n=0;n<batch.length;n++)if(repairTranslationSafe(batch[n],results[n])){
+     if(repairTranslationCache.size>=500)repairTranslationCache.delete(repairTranslationCache.keys().next().value);
+     repairTranslationCache.set(batch[n],results[n]);
+    }
+    apply();
+   }
+   const left=new Set(pending().map(n=>n.dataset.logDescription)).size;
+   root.dataset.logTranslation=left?'error':'done';
+   statusLine.textContent=left?'Se conservan '+left+' descripciones en su idioma original por seguridad. Puedes reintentar.':'Descripciones en español · traducción local orientativa; el original se conserva.';
+   if(!left)button.hidden=true;
+  }catch(err){
+   if(root.isConnected){root.dataset.logTranslation='error';statusLine.textContent='No se completó la traducción directa. Se conserva el original. Puedes reintentar.'}
+  }finally{button.disabled=false;cancel.hidden=true}
+ };
+ repairQueue=(repairQueue||Promise.resolve()).then(task,task);
+}
+function cancelLogTranslations(root){
+ if(!root)return;
+ if(root.dataset.logTranslation==='queued'){root.dataset.logTranslation='error';root.querySelector('.translate-logs').disabled=false;root.querySelector('.cancel-log-translation').hidden=true;root.querySelector('.log-translation-status').textContent='Traducción cancelada.'}
+ else if(repairActive?.block===root)repairActive.cancel();
+}
+async function autoLogTranslations(root){
+ if(!root?.querySelector('.log-translation-controls'))return;
+ let active=repairTranslationsEnabled();
+ if(!active&&typeof globalThis.Translator?.availability==='function'){try{active=await globalThis.Translator.availability({sourceLanguage:'en',targetLanguage:'es'})==='available'}catch{}}
+ if(active&&root.isConnected)queueLogTranslations(root);
+}
+
+function render(r){if(repairActive)repairActive.cancel();const d=state.devices.find(x=>x.id===r.device);report=r;$('result').innerHTML=`<article class="report-overview"><h2>${e(r.photo?"Resultado OCR · revisar":r.status)}</h2><p>${e(r.label)} · ${r.lines.toLocaleString('es')} líneas · ${r.results.length} códigos · ${r.unknown} avisos sin código</p>${severityOverview(r)}${logTranslationControls(r)}<p>No certifica aptitud clínica. Los códigos pueden ser históricos y no equivalen a averías independientes.</p><button id="store">Guardar informe</button> <button id="print">Imprimir / PDF</button> <button id="json">Exportar informe</button></article>`+(r.suggestions?.length?'<article><h3>Comprueba estos caracteres en la foto</h3><p>Posibles coincidencias con tus fichas. Corrige el texto y vuelve a analizar si las confirmas.</p>'+r.suggestions.map(x=>'<p>'+e(x.raw)+' → ¿'+e(x.code)+'?</p>').join('')+'</article>':'')+review(r)+r.results.map(x=>`<article class="log-card sev-${e(Object.hasOwn({error:1,warning:1,info:1,unknown:1},x.rule.severity)?x.rule.severity:"unknown")}"><details class="log-details"><summary class="log-summary"><span class="log-dot ${e(x.rule.severity)}" aria-hidden="true"></span><span class="log-title ${e(x.rule.severity)}">${e(x.code)} · ${e(severityText(x.rule))}${descriptionPreview(x)}</span><span class="log-count" aria-label="${x.count} registros">×${x.count}</span><span class="log-chevron" aria-hidden="true">⌄</span></summary><div class="log-body"><small>${x.count} coincidencias${x.spaced?' · Revisa los espacios del código en el original':''}${x.inferred?' · '+x.inferred+' por descripción (código inferido; verificar fotografía)':''}</small>${logDescriptionSection(x)}<p><strong>Significado / causas posibles:</strong> ${e(x.rule.cause)}</p>${x.rule.documentary?'<p>Interpretación automática del PDF local. Verifica la página original antes de intervenir.</p>':x.rule.observed?'<p>Clasificación orientativa a partir del texto leído. Contrasta el código con el manual del equipo antes de intervenir.</p>':x.rule.severity==='unknown'?'<p>Sin validar. Revisar la documentación del equipo.</p>':x.rule.severity==='info'?'<p class="event-info">Evento informativo. No se requieren comprobaciones por este registro aislado; no acredita el estado general del equipo.</p>':''}${repairGuidance(d,x)}${aiConsultation(d,x)}<small>${e(x.rule.source||(x.rule.pages?.length?'Manual local · páginas impresas '+x.rule.pages.join(', '):'Referencia sin verificar'))}</small><details><summary>Original y traducción parcial</summary>${x.examples.map(a=>`${excerpt(a)}<pre>${e(Core.translate(a.line,state.glossary))}</pre>`).join('')}</details>${`<details class="manual-details"><summary>Extracto y traducción · ${e(x.code)}</summary>${d?.docs?.length?(manualEvidence(d,x).map(hit=>formatManualHit(hit,x)).join('')||'<p>No se ha localizado un extracto verificable para este código en los manuales indexados.</p>'):'<p>El manual no está disponible en el almacenamiento local de este equipo. Entra en Equipos, selecciona el dispositivo y adjunta el manual para consultar sus extractos.</p>'}<p><small>Los extractos proceden de documentos indexados en este dispositivo y navegador. Comprueba el manual completo antes de intervenir.</small></p></details>`}${(d?.cases||[]).filter(c=>c.code===x.code).map(c=>`<p><strong>Experiencia técnica registrada:</strong> ${e(c.cause)} · ${e(c.action)}</p>`).join('')}${(d?.samples||[]).filter(s=>s.report.results.some(y=>y.code===x.code)).map(s=>`<small>Muestra anterior: ${e(s.name)} · ${s.report.results.find(y=>y.code===x.code).count} coincidencias</small>`).join('')}</div></details></article>`).join('')+(r.unknown>0?`<details open><summary>Avisos sin código (${r.examples.length} de ${r.unknown})</summary>${r.examples.map(a=>`${excerpt(a)}<p>Traducción parcial: ${e(Core.translate(a.line,state.glossary))}</p>`).join('')}</details>`:'');action('store',async()=>{state.history.unshift(r);await save();history()});$('print').onclick=()=>{document.querySelectorAll('#result details').forEach(x=>x.open=true);window.print()};$('json').onclick=()=>download('informe-medtech.json',JSON.stringify(r,null,2));autoLogTranslations($('result').querySelector('.report-overview'));}
 action('run',async()=>{$('codeReview').replaceChildren();$('result').replaceChildren();report=null;let sources=[];for(const f of $('logs').files)sources.push(...await unpack(f.name,await f.arrayBuffer()));if(v('logText').trim())sources.push({name:'Texto revisado',text:v('logText')});if(!sources.length){if(!$('logs').files.length)$('logInputDetails').open=true;throw Error($('logs').files.length?'El ZIP no contiene archivos LOG, TXT o CSV compatibles.':'Selecciona un archivo, pega texto o revisa el resultado del OCR.');}const d=device();const result=withManual(Core.analyze(sources,d),d);offerReview(v('logText'),d);render({...result,suggestions:Core.candidates(v('logText'),d.rules),label:d.maker+' '+d.model})});$('demo').onclick=()=>{
  const demo={id:'demo-synthetic',maker:'Simulación',model:'Banco virtual',rules:{
  DEMO01:{title:'Aviso ficticio de prueba',severity:'warning',cause:'Evento sintético para probar la aplicación.',steps:['Revisar el registro de ejemplo.'],source:'Demostración ficticia'}
@@ -1023,5 +1129,5 @@ $('ocr').onclick=()=>{if(v('logText').trim()&&!confirm('¿Reemplazar el texto ac
 $('clearphoto').onclick=()=>{if(!confirm('¿Limpiar las capturas y el texto de análisis actual?'))return;$('codeReview').replaceChildren();$('result').replaceChildren();report=null;selectedPhoto=null;$('second').hidden=true;$('alternative').value='';$('photoAttachment').hidden=true;$('photoFilename').textContent='';$('logText').value='';$('photostatus').textContent='Listo para fotografiar.'};
 action('persist',async()=>{alert(await navigator.storage?.persist?.()?'Persistencia concedida':'No concedida. Exporta copias de seguridad regularmente.')});action('backup',async()=>download('medtech-copia.json',JSON.stringify(state)));action('restore',async()=>{const f=$('restorefile').files[0];if(!f)throw Error('Selecciona copia');const s=JSON.parse(await f.text());if(!Array.isArray(s.devices)||!s.devices.length||!Array.isArray(s.history)||!s.glossary||!s.devices.every(d=>typeof d.id==='string'&&d.rules&&Array.isArray(d.docs)&&Array.isArray(d.cases)&&Array.isArray(d.samples)))throw Error('Copia incompatible');if(confirm('¿Reemplazar todos los datos locales?')){state=s;await save();refresh()}});action('addterm',async()=>{state.glossary[required(v('term'))]=required(v('translation'));await save()});$('theme').value=localStorage.getItem('theme')||'dark';document.documentElement.dataset.theme=v('theme');$('theme').onchange=()=>{document.documentElement.dataset.theme=v('theme');localStorage.setItem('theme',v('theme'))};function openManual(doc){if(!doc?.original)throw Error('El archivo original no está disponible. Vuelve a adjuntarlo.');const bytes=atob(doc.original.split(',')[1]||'');const arr=new Uint8Array(bytes.length);for(let i=0;i<bytes.length;i++)arr[i]=bytes.charCodeAt(i);const type=/\.pdf$/i.test(doc.name)?'application/pdf':'text/plain';const url=URL.createObjectURL(new Blob([arr],{type}));const link=document.createElement('a');link.href=url;link.download=doc.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);status('Manual abierto o descargado. En iPhone, consulta Descargas / Archivos.');}
 document.addEventListener('toggle',ev=>{if(ev.target.matches?.('.log-details'))autoTranslateCard(ev.target)},true);
-const repairPref=$('autoRepairTranslation');if(repairPref){repairPref.checked=repairTranslationsEnabled();repairPref.onchange=()=>{try{localStorage.setItem('medtech-auto-repair-translation',repairPref.checked?'yes':'no')}catch{};if(repairPref.checked)document.querySelectorAll('.log-details[open]').forEach(autoTranslateCard);else document.querySelectorAll('.repair-group[data-repair-translation]').forEach(cancelRepairTranslation)}}
-document.addEventListener('click',async ev=>{const stop=ev.target.closest('.translation-stop');if(stop){cancelRepairTranslation(stop.closest('.repair-group'));return}const translation=ev.target.closest('.translation-open,.translation-copy');if(translation){await copyTranslationQuery(translation);return}const show=ev.target.closest('.translation-show');if(show){showPastedTranslation(show);return}const ai=ev.target.closest('.ai-open,.ai-copy');if(ai){await copyAIQuery(ai);return}const b=ev.target.closest('button');if(!b||!state)return;try{if(b.classList.contains('translate-local')){await translateExcerpt(b);return}if(b.dataset.report!==undefined){render(state.history[Number(b.dataset.report)]);tab('analysis')}if(b.dataset.delete!==undefined&&confirm('¿Eliminar informe?')){state.history.splice(Number(b.dataset.delete),1);await save();history()}if(b.dataset.deleteDoc!==undefined){await deleteManual(b);return}if(b.dataset.doc){openManual(device(true).docs.find(x=>x.id===b.dataset.doc))}if(b.dataset.openDoc){const d=state.devices.find(x=>x.id===b.dataset.deviceId);openManual(d?.docs.find(x=>x.id===b.dataset.openDoc))}if(b.dataset.useDevice){$('device').value=b.dataset.useDevice;activate();status('Equipo seleccionado: '+state.devices.find(x=>x.id===b.dataset.useDevice)?.model+'. Vuelve a analizar los logs para consultar sus manuales.')}if(b.dataset.manualSetup){tab('library');$('libdevice').value=b.dataset.manualSetup;library();$('manual').closest('details').open=true;$('manual').scrollIntoView({behavior:'smooth',block:'center'})}}catch(err){status(err.message)}});open().catch(err=>status('No se pudo iniciar: '+err.message));if('serviceWorker'in navigator&&isSecureContext)navigator.serviceWorker.register('./sw.js').catch(err=>status('Sin modo offline: '+err.message));tab('analysis');
+const repairPref=$('autoRepairTranslation');if(repairPref){repairPref.checked=repairTranslationsEnabled();repairPref.onchange=()=>{try{localStorage.setItem('medtech-auto-repair-translation',repairPref.checked?'yes':'no')}catch{};if(repairPref.checked){document.querySelectorAll('.log-details[open]').forEach(autoTranslateCard);autoLogTranslations($('result').querySelector('.report-overview'))}else{document.querySelectorAll('.repair-group[data-repair-translation]').forEach(cancelRepairTranslation);cancelLogTranslations($('result').querySelector('.report-overview'))}}}
+document.addEventListener('click',async ev=>{const translateLogs=ev.target.closest('.translate-logs');if(translateLogs){enableRepairTranslations();queueLogTranslations(translateLogs.closest('.report-overview'));return}const cancelLogs=ev.target.closest('.cancel-log-translation');if(cancelLogs){cancelLogTranslations(cancelLogs.closest('.report-overview'));return}const stop=ev.target.closest('.translation-stop');if(stop){cancelRepairTranslation(stop.closest('.repair-group'));return}const translation=ev.target.closest('.translation-open,.translation-copy');if(translation){await copyTranslationQuery(translation);return}const show=ev.target.closest('.translation-show');if(show){showPastedTranslation(show);return}const ai=ev.target.closest('.ai-open,.ai-copy');if(ai){await copyAIQuery(ai);return}const b=ev.target.closest('button');if(!b||!state)return;try{if(b.classList.contains('translate-local')){await translateExcerpt(b);return}if(b.dataset.report!==undefined){render(state.history[Number(b.dataset.report)]);tab('analysis')}if(b.dataset.delete!==undefined&&confirm('¿Eliminar informe?')){state.history.splice(Number(b.dataset.delete),1);await save();history()}if(b.dataset.deleteDoc!==undefined){await deleteManual(b);return}if(b.dataset.doc){openManual(device(true).docs.find(x=>x.id===b.dataset.doc))}if(b.dataset.openDoc){const d=state.devices.find(x=>x.id===b.dataset.deviceId);openManual(d?.docs.find(x=>x.id===b.dataset.openDoc))}if(b.dataset.useDevice){$('device').value=b.dataset.useDevice;activate();status('Equipo seleccionado: '+state.devices.find(x=>x.id===b.dataset.useDevice)?.model+'. Vuelve a analizar los logs para consultar sus manuales.')}if(b.dataset.manualSetup){tab('library');$('libdevice').value=b.dataset.manualSetup;library();$('manual').closest('details').open=true;$('manual').scrollIntoView({behavior:'smooth',block:'center'})}}catch(err){status(err.message)}});open().catch(err=>status('No se pudo iniciar: '+err.message));if('serviceWorker'in navigator&&isSecureContext)navigator.serviceWorker.register('./sw.js').catch(err=>status('Sin modo offline: '+err.message));tab('analysis');

@@ -43,7 +43,7 @@ function analyze(sources,device){
      if(!clean.includes(sep))continue;
      const row=cells(clean,sep),index=row.findIndex(c=>field.test(c));
      if(index>=0&&row.some(c=>/^(?:time|date|fecha|hora|message|mensaje|description|descripci[oó]n|timestamp|log|event|details|detalle)$/i.test(c))){
-      header={sep,index};break;
+      header={sep,index,descriptionIndex:row.findIndex(c=>/^(?:message|mensaje|description|descripci[oó]n|details|detalle)$/i.test(c))};break;
      }
     }
     if(header)continue;
@@ -67,6 +67,12 @@ function analyze(sources,device){
     if(pat)for(const c of clean.match(pat)||[])add(c);
     for(const m of clean.matchAll(/(?:^|[\s|,;:[("'=])([A-Z]{1,3}[-_]?\d{1,5})(?![\w.-])/gi))add(m[1]);
     for(const m of clean.matchAll(/(?:^|[|;\t,])\s*([A-Z]\s+\d{2,3})(?=\s|[|;,]|$)/gi))add(m[1],true);
+   }
+   // Attach only a description that belongs unambiguously to this code's row.
+   if(codes.size===1){
+    const explicit=clean.match(/^\s*(?:TYPE|TIPO|CODE|C[ÓO]DIGO)\s*:\s*[^|]+\|\s*(.+)$/i);
+    const description=header?(header.descriptionIndex>=0?cells(line,header.sep)[header.descriptionIndex]:''):explicit?explicit[1]:eventRow?clean.slice(eventRow[0].length):'';
+    if(description?.trim()&&!(!header&&!explicit&&/^(?:[A-Z]{1,4}[-_.:/]?\d{1,8})(?:\s+[A-Z]{1,4}[-_.:/]?\d{1,8})*$/i.test(description.trim())))sample.description=description.trim().slice(0,1200);
    }
    if(!codes.size){
     unmatched++;
