@@ -311,7 +311,7 @@ async function cellConsensus(worker,img,rect){
 
 async function checkCells(worker,img,scale,box,first,region,zoom,column,d,changes){
  const rows=timedRows(first,box);
- if(!rows.length||rows.length>15)return null;
+ if(!rows.length||rows.length>6)return null;
  const [left,,width]=box;
  const anchors=ocrWords(region).map(w=>({code:w.text.trim().toUpperCase(),y:box[1]+(w.bbox.y0+w.bbox.y1)/(2*zoom)})).filter(w=>isVisualCode(w.code));
  if(anchors.some(a=>!rows.some(r=>Math.abs(a.y-r.y)<width*.35)))return null;
@@ -593,13 +593,14 @@ async function recognizePhoto(append=false){
 
  for(const k of ['ocr','clearphoto','run','demo','camera','photo'])$(k).disabled=true;
  $('photostatus').textContent='Reconociendo imagen…';
- let worker;
+ let worker,watchdog,partial='';
+ const limit=(promise,ms,label)=>{let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' agotó el tiempo máximo')),ms)})]).finally(()=>clearTimeout(timer));};
  try{
  if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(Error('No se pudo descargar OCR'));document.head.append(s)});
  worker=await Tesseract.createWorker(['eng','spa'],1,{logger:m=>{$('photostatus').textContent='OCR: '+m.status+' '+Math.round((m.progress||0)*100)+'%';status($('photostatus').textContent)}});
  const img=await createImageBitmap(selectedPhoto);
  let scan;
- try{scan=await scanScreen(worker,img,device())}finally{img.close?.()}
+ try{const raw=worker.recognize.bind(worker);worker.recognize=async(...args)=>{const result=await limit(raw(...args),18000,'Lectura OCR');if(!partial&&result.data?.text?.trim()){partial=result.data.text.trim();$('logText').value=append&&v('logText').trim()?v('logText').trim()+'\n'+partial:partial;}return result;};const previous=v('logText');try{scan=await limit(scanScreen(worker,img,device()),65000,'Análisis completo');}catch(e){if(!partial)throw e;scan={text:partial,other:'',changes:['Resultado parcial: '+e.message],confidence:0};}finally{$('logText').value=previous;}}finally{img.close?.()}
  const t=scan.text;
  if(scan.other&&scan.other!==t){
   $('alternative').value=scan.other;$('second').hidden=false;$('second').open=!!scan.changes?.length;
@@ -613,7 +614,7 @@ async function recognizePhoto(append=false){
  $('photostatus').textContent=(scan.changes?.length?'Revisión de la lectura OCR: '+scan.changes.join(', ')+'. Comprueba el original. ':'')+'Informe automático debajo del texto. Comprueba los códigos en la foto. Si corriges el texto o quieres incluir archivos, pulsa Analizar registros.';
  status('OCR completado · confianza estimada '+Math.round(scan.confidence||0)+' % · revisa el informe provisional');
  }catch(err){$('photostatus').textContent='Error OCR: '+err.message;status($('photostatus').textContent)}
- finally{if(worker)try{await worker.terminate()}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo','camera','photo']){const el=$(k);if(el)el.disabled=false}}
+ finally{if(worker)try{await limit(worker.terminate(),3000,'Cierre OCR')}catch{}ocrBusy=false;for(const k of ['ocr','clearphoto','run','demo','camera','photo']){const el=$(k);if(el)el.disabled=false}}
 }
 function selectPhoto(input){const f=input.files[0];if(!f)return;selectedPhoto=f;input.value='';if(photoURL)URL.revokeObjectURL(photoURL);photoURL=URL.createObjectURL(f);const p=$('preview');p.src=photoURL;p.hidden=false;p.style.display='block';recognizePhoto(true)}
 
