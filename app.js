@@ -794,7 +794,7 @@ function workerRepairTranslation(steps,progress,block){
    repairActive=null;err?reject(err):resolve(result);
   };
   try{
-   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=417',{type:'module'});
+   if(!repairWorker)repairWorker=new Worker('./translation-worker.js?v=418',{type:'module'});
    repairActive={block,cancel:()=>finish(Error('Traducción cancelada.'))};
    timer=setTimeout(()=>finish(Error('Tiempo de traducción agotado.')),240000);
    repairWorker.onerror=()=>finish(Error('El motor de traducción no se pudo iniciar.'));

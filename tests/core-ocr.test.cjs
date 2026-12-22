@@ -323,3 +323,20 @@ test('unrecognized messages retain original and offer local translation, not a f
  assert.match(vm.runInContext('logTranslationControls',context)(r),/Traducir descripciones al español/);
  assert.match(vm.runInContext('logTranslationControls',context)(r),/sin manual ni API/);
 });
+
+test('compact one-line timestamps associate both code and description with the correct row',()=>{
+ const codes=['ALM-207','W204','5027','EVT-18','E507','ALM-207'];
+ const word=(text,x0,x1,y,confidence=92)=>({text,confidence,bbox:{x0,x1,y0:y-10,y1:y+10}});
+ for(const pitch of [24,30,36,45,65]){
+  const words=[word('DATE',30,95,30),word('TIME',170,222,30),word('CODE',270,329,30),word('DESCRIPTION',420,550,30)];
+  codes.forEach((code,i)=>{
+   const y=65+pitch*i;
+   words.push(word('2026-12-21',30,137,y),word('09:1'+i+':03',150,233,y),word(code,261,347,y,80+i*3),word('Message',420,510,y),word('row-'+i,520,599,y));
+  });
+  const result=OcrLayout.layout({words},680,520);
+  assert.ok(result,'pitch '+pitch);
+  assert.deepEqual(result.rows.map(r=>r.raw),codes,'codes pitch '+pitch);
+  assert.deepEqual(result.rows.map(r=>r.description),codes.map((_,i)=>'Message row-'+i),'description pitch '+pitch);
+  assert.ok(result.rows.every((r,i)=>i===0||r.rect[1]>=result.rows[i-1].rect[1]+result.rows[i-1].rect[3]-1),'crops must not overlap');
+ }
+});

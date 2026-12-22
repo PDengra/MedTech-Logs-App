@@ -1,5 +1,5 @@
-const CACHE='medtech-local-public-v417';
-const SHELL=['./','./index.html','./style.css?v=417','./app.js?v=417','./core.js?v=417','./ocr-layout.js?v=417','./opencv-worker.js?v=43','./translation-worker.js?v=417','./catalog.json','./jszip.min.js','./manifest.json','./icon.png','./icon192.png'];
+const CACHE='medtech-local-public-v418';
+const SHELL=['./','./index.html','./style.css?v=418','./app.js?v=418','./core.js?v=418','./ocr-layout.js?v=418','./opencv-worker.js?v=43','./translation-worker.js?v=418','./catalog.json','./jszip.min.js','./manifest.json','./icon.png','./icon192.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(SHELL.map(path=>new Request(path,{cache:'reload'})));await self.skipWaiting()})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('medtech-local-public-')&&k!==CACHE).map(k=>caches.delete(k)));await self.clients.claim()})()));
 self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET'||new URL(req.url).origin!==self.location.origin)return;

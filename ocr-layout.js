@@ -49,20 +49,27 @@ function layout(data,imageWidth,imageHeight){
    }
    if(!rows.length&&date.y-top>h*9)continue;
    const stamp=times.filter(t=>mid(t)>=date.y-h*.7&&mid(t)-date.y<h*2.7).sort((a,b)=>Math.abs(mid(a)-date.y)-Math.abs(mid(b)-date.y))[0];
+   const next=dates.find(t=>t.y>date.y+h*1.1), previous=dates.filter(t=>t.y<date.y-h*1.1).at(-1);
+   // When date and time share one baseline, use adjacent row midpoints.
+   // Fixed offsets based on the header height can include the next code
+   // or exclude the current description when the table is compact.
+   const singleLine=!!stamp&&Math.abs(mid(stamp)-date.y)<=h*.55;
+   const singleTop=Math.max(top,previous?(date.y+previous.y)/2:date.y-h*1.20);
+   const singleBottom=Math.min(imageHeight,next?(date.y+next.y)/2:date.y+h*1.30);
+   const inSingleRow=w=>mid(w)>=singleTop&&mid(w)<singleBottom;
    let y=stamp?(mid(stamp)+date.y)/2:date.y+h*.85;
-   const possible=all.filter(w=>w.bbox.x0>=left&&w.bbox.x1<=right&&mid(w)>=date.y-h*.7&&mid(w)-date.y<h*1.8&&candidate(w.text)).sort((a,b)=>(b.confidence||0)-(a.confidence||0));
+   const possible=all.filter(w=>w.bbox.x0>=left&&w.bbox.x1<=right&&(singleLine?inSingleRow(w):mid(w)>=date.y-h*.7&&mid(w)-date.y<h*1.8)&&candidate(w.text)).sort((a,b)=>singleLine?(Math.abs(mid(a)-date.y)-Math.abs(mid(b)-date.y)||(b.confidence||0)-(a.confidence||0)):(b.confidence||0)-(a.confidence||0));
    // Anchor to the actual glyph box if visible; never take a token from the description.
    const glyph=possible[0];
    if(glyph)y=mid(glyph);
    const rx=glyph?Math.max(left,glyph.bbox.x0-h*.45):type?left:Math.max(left,center-colWidth*.70);
    const rr=glyph?Math.min(right,glyph.bbox.x1+h*.45):type?right:Math.min(right,center+colWidth*.70);
-   const cropTop=Math.max(top,glyph?glyph.bbox.y0-h*.40:y-h*1.03),cropBottom=Math.min(imageHeight,glyph?glyph.bbox.y1+h*.40:y+h*1.03);
-   const nearby=all.filter(w=>w.bbox.x0>=left&&w.bbox.x1<=right&&Math.abs(mid(w)-y)<h*1.05).sort((a,b)=>a.bbox.x0-b.bbox.x0);
+   const cropTop=Math.max(singleLine?singleTop:top,glyph?glyph.bbox.y0-h*.40:y-h*1.03),cropBottom=Math.min(singleLine?singleBottom:imageHeight,glyph?glyph.bbox.y1+h*.40:y+h*1.03);
+   const nearby=all.filter(w=>w.bbox.x0>=left&&w.bbox.x1<=right&&(singleLine?inSingleRow(w):true)&&Math.abs(mid(w)-y)<h*1.05).sort((a,b)=>a.bbox.x0-b.bbox.x0);
    const raw=glyph?glyph.text.toUpperCase():nearby.map(w=>w.text).join('').toUpperCase();
-   const next=dates.find(t=>t.y>date.y+h*1.1), previous=dates.filter(t=>t.y<date.y-h*1.1).at(-1);
-   const rowTop=previous?Math.max((date.y+previous.y)/2,date.y-h*2.15):date.y-h*2.15;
-   const rowBottom=next?Math.min(next.y-h*1.8,y+h*2.3):y+h*2.3;
-   const description=all.filter(w=>w.bbox.x0>=desc.bbox.x0-h*.6&&mid(w)>=rowTop&&mid(w)<rowBottom&&Math.abs(mid(w)-y)<h*2.3).sort((a,b)=>Math.abs(mid(a)-mid(b))>h*.65?mid(a)-mid(b):a.bbox.x0-b.bbox.x0).map(w=>w.text).join(' ');
+   const rowTop=singleLine?singleTop:previous?Math.max((date.y+previous.y)/2,date.y-h*2.15):date.y-h*2.15;
+   const rowBottom=singleLine?singleBottom:next?Math.min(next.y-h*1.8,y+h*2.3):y+h*2.3;
+   const description=all.filter(w=>w.bbox.x0>=desc.bbox.x0-h*.6&&mid(w)>top&&mid(w)>=rowTop&&mid(w)<rowBottom&&Math.abs(mid(w)-y)<h*2.3).sort((a,b)=>Math.abs(mid(a)-mid(b))>h*.65?mid(a)-mid(b):a.bbox.x0-b.bbox.x0).map(w=>w.text).join(' ');
    // If the wide crop has no legible glyph, retain a narrow alternate crop
    // centered on the header for short isolated codes (including ##).
    const narrowLeft=Math.max(left,center-colWidth*.70),narrowRight=Math.min(right,center+colWidth*.70);
